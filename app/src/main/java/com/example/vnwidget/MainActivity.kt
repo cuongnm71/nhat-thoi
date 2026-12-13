@@ -20,8 +20,10 @@ import android.window.OnBackInvokedDispatcher
 class MainActivity : Activity() {
     companion object {
         const val ACTION_OPEN_HOME = "com.example.vnwidget.OPEN_HOME"
+        const val ACTION_OPEN_WEATHER = "com.example.vnwidget.OPEN_WEATHER"
         const val EXTRA_TAB = "open_tab"
         const val TAB_HOME = 0
+        const val TAB_WEATHER = 1
     }
 
     private class NavItem(
@@ -33,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var headerWrap: View
     private lateinit var home: HomeTab
+    private lateinit var weather: WeatherTab
     private lateinit var convert: ConvertTab
     private lateinit var feng: FengTab
     private lateinit var tools: ToolsTab
@@ -64,10 +67,10 @@ class MainActivity : Activity() {
             ui,
             onDetail = { date ->
                 convert.lookupSolar(date)
-                select(1)
+                select(2)
             },
             onOpenProfile = {
-                select(2)
+                select(3)
                 feng.openOwnerProfile()
             }
         )
@@ -75,13 +78,20 @@ class MainActivity : Activity() {
             ui,
             askPerms = { perms, then -> askPermissions(perms, then) }
         )
+        weather = WeatherTab(
+            ui,
+            askPerms = { perms, then -> askPermissions(perms, then) },
+            onLocationChanged = {
+                tools.reloadLocation()
+            }
+        )
         feng = FengTab(
             ui,
             monthProvider = { home.ym },
             askPerms = { perms, then -> askPermissions(perms, then) },
             onApplyElement = { hanh ->
                 tools.applyElementTheme(hanh)
-                select(3)
+                select(4)
             },
             onOwnerChanged = {
                 home.refreshProfile()
@@ -89,12 +99,12 @@ class MainActivity : Activity() {
             },
             onInspectDate = { date ->
                 convert.lookupSolar(date)
-                select(1)
+                select(2)
             },
             onEventsChanged = { home.refreshEvents() }
         )
 
-        tabViews = listOf(home.view(), convert.view(), feng.view(), tools.view())
+        tabViews = listOf(home.view(), weather.view(), convert.view(), feng.view(), tools.view())
         val content = FrameLayout(this)
         for (v in tabViews) {
             content.addView(v, FrameLayout.LayoutParams(ui.MATCH, ui.MATCH))
@@ -114,6 +124,7 @@ class MainActivity : Activity() {
 
         val tabs = listOf(
             Pair(R.drawable.ic_nav_calendar, "Trang ch\u1EE7"),
+            Pair(R.drawable.ic_nav_weather, "Th\u1EDDi ti\u1EBFt"),
             Pair(R.drawable.ic_nav_convert, "\u0110\u1ED5i ng\u00E0y"),
             Pair(R.drawable.ic_nav_compass, "Phong th\u1EE7y"),
             Pair(R.drawable.ic_nav_widget, "Ti\u1EC7n \u00EDch")
@@ -122,16 +133,18 @@ class MainActivity : Activity() {
             val itemCol = ui.col()
             itemCol.gravity = Gravity.CENTER
             itemCol.minimumHeight = ui.dp(48)
-            itemCol.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2))
+            itemCol.setPadding(ui.dp(1), ui.dp(2), ui.dp(1), ui.dp(2))
             itemCol.background = ui.ripple(null, Radius.SM)
 
             val pill = FrameLayout(this)
             val icon = ui.iconView(tabs[i].first, 18, Pal.SUB)
             pill.addView(icon, FrameLayout.LayoutParams(ui.dp(18), ui.dp(18), Gravity.CENTER))
-            itemCol.addView(pill, ui.params(ui.dp(48), ui.dp(26)))
+            itemCol.addView(pill, ui.params(ui.dp(42), ui.dp(26)))
 
-            val lbl = ui.tv(tabs[i].second, Type.MICRO, Pal.SUB, center = true).apply {
+            val lbl = ui.tv(tabs[i].second, 10.5f, Pal.SUB, center = true).apply {
                 includeFontPadding = false
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
             }
             itemCol.addView(lbl, ui.params(ui.WRAP, ui.WRAP, top = 2))
 
@@ -187,6 +200,8 @@ class MainActivity : Activity() {
             select(requestedTab, animate = false)
             if (requestedTab == TAB_HOME) {
                 home.goToday()
+            } else if (requestedTab == TAB_WEATHER) {
+                weather.onShow()
             }
         }
     }
@@ -245,7 +260,8 @@ class MainActivity : Activity() {
     private fun select(idx: Int, animate: Boolean = true) {
         if (idx == currentTab) return
         currentTab = idx
-        if (idx == 2) feng.onShow()
+        if (idx == TAB_WEATHER) weather.onShow()
+        if (idx == 3) feng.onShow()
         for (i in tabViews.indices) {
             val view = tabViews[i]
             view.animate().cancel()
@@ -276,7 +292,7 @@ class MainActivity : Activity() {
                 navItem.label.setTypeface(null, Typeface.NORMAL)
             }
         }
-        val topBarColor = if (idx == 2) Color.WHITE else Pal.BG
+        val topBarColor = if (idx == 3) Color.WHITE else Pal.BG
         headerWrap.setBackgroundColor(topBarColor)
         if (Build.VERSION.SDK_INT < 35) {
             @Suppress("DEPRECATION")
@@ -304,6 +320,7 @@ class MainActivity : Activity() {
                         Gps.applyLocation(appCtx, loc, false)
                         runOnUiThread {
                             tools.reloadLocation()
+                            weather.reloadLocation()
                         }
                         Renderer.updateAll(appCtx)
                         BaseWidget.refreshAll(appCtx)

@@ -1137,9 +1137,7 @@ object Renderer {
             Links.pending(c, Links.CLOCK, 1)?.let { pi ->
                 rv.setOnClickPendingIntent(R.id.clock_area, pi)
             }
-            Links.pending(c, Links.WEATHER, 2)?.let { pi ->
-                rv.setOnClickPendingIntent(R.id.weather_area, pi)
-            }
+            rv.setOnClickPendingIntent(R.id.weather_area, Links.pendingWeather(c, 2))
             rv.setOnClickPendingIntent(R.id.date_area, Links.pendingHome(c, 4))
             if (isTall) {
                 Links.pending(c, Links.CAL, 3)?.let { pi ->

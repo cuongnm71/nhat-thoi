@@ -68,7 +68,23 @@ object Weather {
         )
     }
 
-    fun fetch(c: Context, force: Boolean) {
+    data class PlaceResult(
+        val name: String,
+        val admin: String,
+        val country: String,
+        val lat: Double,
+        val lon: Double
+    ) {
+        fun displayLabel(): String {
+            val parts = ArrayList<String>()
+            parts.add(name)
+            if (admin.isNotBlank() && !admin.equals(name, ignoreCase = true)) parts.add(admin)
+            if (country.isNotBlank()) parts.add(country)
+            return parts.joinToString(", ")
+        }
+    }
+
+    fun fetch(c: Context, force: Boolean, includeAir: Boolean = false) {
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
         if (prefs.getBoolean("auto_gps", false)) {
@@ -83,14 +99,23 @@ object Weather {
         val interval = refreshIntervalMs(prefs)
         val minAge = if (interval > 0L) (interval - 60_000L).coerceAtLeast(600_000L) else 600_000L
         if (!force && now - prefs.getLong("last", 0L) < minAge) {
+            if (includeAir && prefs.getString("ajson", null).isNullOrBlank()) {
+                val lat0 = prefs.getString("lat", DEFAULT_LAT) ?: DEFAULT_LAT
+                val lon0 = prefs.getString("lon", DEFAULT_LON) ?: DEFAULT_LON
+                try {
+                    fetchAir(prefs, lat0, lon0)
+                } catch (_: Throwable) {
+                }
+            }
             return
         }
         val lat = prefs.getString("lat", DEFAULT_LAT) ?: DEFAULT_LAT
         val lon = prefs.getString("lon", DEFAULT_LON) ?: DEFAULT_LON
         val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
-            "&current=temperature_2m,weather_code,relative_humidity_2m,wind_speed_10m" +
-            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max" +
-            "&timezone=auto&forecast_days=8"
+            "&current=temperature_2m,apparent_temperature,is_day,weather_code,relative_humidity_2m,dew_point_2m,precipitation,wind_speed_10m,wind_direction_10m,uv_index" +
+            "&hourly=temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,uv_index,is_day" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant" +
+            "&timezone=auto&forecast_days=8&forecast_hours=48"
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 10_000
         conn.readTimeout = 10_000
@@ -103,7 +128,7 @@ object Weather {
         } finally {
             conn.disconnect()
         }
-        if (prefs.getBoolean("show_extra", true)) {
+        if (includeAir || prefs.getBoolean("show_extra", true)) {
             try {
                 fetchAir(prefs, lat, lon)
             } catch (_: Throwable) {
@@ -113,15 +138,50 @@ object Weather {
 
     private fun fetchAir(prefs: SharedPreferences, lat: String, lon: String) {
         val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=$lat&longitude=$lon" +
-            "&current=us_aqi,pm2_5&timezone=auto"
+            "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide" +
+            "&hourly=us_aqi,pm2_5&timezone=auto&forecast_days=5"
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 6_000
-        conn.readTimeout = 6_000
+        conn.connectTimeout = 7_000
+        conn.readTimeout = 7_000
         try {
             val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
             prefs.edit()
                 .putString("ajson", body)
                 .apply()
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    fun searchPlaces(query: String): List<PlaceResult> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val encoded = java.net.URLEncoder.encode(q, "UTF-8")
+        val url = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=8&language=vi&format=json"
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 8_000
+        conn.readTimeout = 8_000
+        return try {
+            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
+            val arr = org.json.JSONObject(body).optJSONArray("results") ?: return emptyList()
+            val out = ArrayList<PlaceResult>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name", "").trim()
+                if (name.isEmpty()) continue
+                out.add(
+                    PlaceResult(
+                        name = name,
+                        admin = o.optString("admin1", "").trim(),
+                        country = o.optString("country", "").trim(),
+                        lat = o.optDouble("latitude", 0.0),
+                        lon = o.optDouble("longitude", 0.0)
+                    )
+                )
+            }
+            out
+        } catch (_: Throwable) {
+            emptyList()
         } finally {
             conn.disconnect()
         }
