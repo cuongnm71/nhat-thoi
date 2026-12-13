@@ -926,13 +926,17 @@ object Renderer {
             wDescTxt = "\u0110ang t\u1EA3i th\u1EDDi ti\u1EBFt\u2026"
         }
 
-        val weekStart = cal.clone() as Calendar
-        weekStart.add(Calendar.DAY_OF_MONTH, -((dow + 5) % 7))
+        // Keep fixed Mon..Sun columns while rolling past weekdays forward to the next 7 days
+        val todaySlot = (dow + 5) % 7
+        val weekDays = Array(7) { i ->
+            val offsetDays = (i - todaySlot + 7) % 7
+            (cal.clone() as Calendar).apply {
+                add(Calendar.DAY_OF_MONTH, offsetDays)
+            }
+        }
         var hasWeekWeather = useFallback
         if (!hasWeekWeather && wDaily != null) {
-            for (i in 0 until 7) {
-                val dCal = weekStart.clone() as Calendar
-                dCal.add(Calendar.DAY_OF_MONTH, i)
+            for (dCal in weekDays) {
                 if (dailyIndex.containsKey(isoDate(dCal))) {
                     hasWeekWeather = true
                     break
@@ -1220,13 +1224,11 @@ object Renderer {
                 val weekIconDp = weekIconSize(effSc)
 
                 for (i in 0 until 7) {
-                    val dCal = weekStart.clone() as Calendar
-                    dCal.add(Calendar.DAY_OF_MONTH, i)
+                    val dCal = weekDays[i]
                     val dNum = dCal.get(Calendar.DAY_OF_MONTH)
                     val dLun = Lunar.convert(dNum, dCal.get(Calendar.MONTH) + 1, dCal.get(Calendar.YEAR))
                     val dDow = dCal.get(Calendar.DAY_OF_WEEK)
-                    val isToday = dCal.get(Calendar.DAY_OF_YEAR) == cal.get(Calendar.DAY_OF_YEAR) &&
-                        dCal.get(Calendar.YEAR) == year
+                    val isToday = i == todaySlot
 
                     val wId = WEEK_W_IDS[i]
                     val dId = WEEK_D_IDS[i]
