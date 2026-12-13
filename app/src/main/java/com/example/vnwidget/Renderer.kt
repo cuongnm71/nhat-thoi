@@ -618,7 +618,7 @@ object Renderer {
         showWeek = p.getBoolean("show_week", true),
         showExtra = p.getBoolean("show_extra", true),
         locName = p.getString("name", Weather.DEFAULT_NAME) ?: Weather.DEFAULT_NAME,
-        fxOn = p.getBoolean("fx_on", true),
+        fxOn = p.getBoolean("fx_on", false),
         fxKindOverride = null,
         fxAlpha = p.getInt("fx_alpha", 70),
         fxSoft = p.getInt("fx_soft", 50)
@@ -1140,9 +1140,9 @@ object Renderer {
             Links.pending(c, Links.WEATHER, 2)?.let { pi ->
                 rv.setOnClickPendingIntent(R.id.weather_area, pi)
             }
-            Links.pending(c, Links.CAL, 3)?.let { pi ->
-                rv.setOnClickPendingIntent(R.id.date_area, pi)
-                if (isTall) {
+            rv.setOnClickPendingIntent(R.id.date_area, Links.pendingHome(c, 4))
+            if (isTall) {
+                Links.pending(c, Links.CAL, 3)?.let { pi ->
                     rv.setOnClickPendingIntent(R.id.week_area, pi)
                 }
             }

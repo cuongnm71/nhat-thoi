@@ -927,7 +927,7 @@ class ToolsTab(
             c,
             "fx_on",
             "B\u1EADt hi\u1EC7u \u1EE9ng (m\u01B0a r\u01A1i, tuy\u1EBFt r\u01A1i, m\u00E2y tr\u00F4i, s\u01B0\u01A1ng m\u00F9)",
-            true
+            false
         )
         slider(c, "fx_alpha", "\u0110\u1ED9 \u0111\u1EADm hi\u1EC7u \u1EE9ng", 20, 100, 70, "%")
         slider(c, "fx_soft", "\u0110\u1ED9 m\u1EC1m vi\u1EC1n hi\u1EC7u \u1EE9ng", 0, 100, 50, "%")
@@ -956,7 +956,7 @@ class ToolsTab(
         ui.put(
             c2,
             ui.tv(
-                "\u0110\u1EC3 \"T\u1EF1 \u0111\u1ED9ng\" ph\u00F9 h\u1EE3p h\u1EA7u h\u1EBFt m\u00E1y. N\u1EBFu ch\u1EA1m m\u1EDF nh\u1EA7m, h\u00E3y ch\u1ECDn th\u1EE7 c\u00F4ng b\u00EAn d\u01B0\u1EDBi.",
+                "Ch\u1EA1m v\u00E0o ng\u00E0y d\u01B0\u01A1ng / \u00E2m l\u1ECBch lu\u00F4n m\u1EDF Trang ch\u1EE7 L\u1ECBch. C\u00E1c v\u00F9ng kh\u00E1c \u0111\u1EC3 \"T\u1EF1 \u0111\u1ED9ng\" ph\u00F9 h\u1EE3p h\u1EA7u h\u1EBFt m\u00E1y.",
                 Type.CAPTION,
                 Pal.SUB
             ),
@@ -964,7 +964,7 @@ class ToolsTab(
         )
         appPicker(c2, "Ch\u1EA1m v\u00E0o gi\u1EDD \u2192 m\u1EDF:", "app_clock")
         appPicker(c2, "Ch\u1EA1m v\u00E0o th\u1EDDi ti\u1EBFt \u2192 m\u1EDF:", "app_weather")
-        appPicker(c2, "Ch\u1EA1m v\u00E0o ng\u00E0y th\u00E1ng \u2192 m\u1EDF:", "app_calendar")
+        appPicker(c2, "Ch\u1EA1m v\u00E0o d\u1EA3i l\u1ECBch tu\u1EA7n (4x2) \u2192 m\u1EDF:", "app_calendar")
     }
 
     private fun buildGpsGroup(root: LinearLayout) {
@@ -1294,7 +1294,7 @@ class ToolsTab(
             showWeek = chk("show_week", true),
             showExtra = chk("show_extra", true),
             locName = locName,
-            fxOn = chk("fx_on", true),
+            fxOn = chk("fx_on", false),
             fxKindOverride = demoOverride,
             fxAlpha = sv("fx_alpha", 70),
             fxSoft = sv("fx_soft", 50)

@@ -1,6 +1,7 @@
 package com.example.vnwidget
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PorterDuff
 import android.graphics.Typeface
@@ -17,6 +18,12 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 
 class MainActivity : Activity() {
+    companion object {
+        const val ACTION_OPEN_HOME = "com.example.vnwidget.OPEN_HOME"
+        const val EXTRA_TAB = "open_tab"
+        const val TAB_HOME = 0
+    }
+
     private class NavItem(
         val pill: FrameLayout,
         val icon: ImageView,
@@ -166,8 +173,22 @@ class MainActivity : Activity() {
                 }
             }
         }
-        select(0, animate = false)
+        val initialTab = intent?.getIntExtra(EXTRA_TAB, TAB_HOME)
+            ?.takeIf { it in tabViews.indices } ?: TAB_HOME
+        select(initialTab, animate = false)
         AppUpdater.checkOnLaunch(this, ui)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val requestedTab = intent.getIntExtra(EXTRA_TAB, -1)
+        if (requestedTab in tabViews.indices) {
+            select(requestedTab, animate = false)
+            if (requestedTab == TAB_HOME) {
+                home.goToday()
+            }
+        }
     }
 
     @Deprecated("Deprecated in Java")

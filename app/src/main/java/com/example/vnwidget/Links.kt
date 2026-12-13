@@ -138,6 +138,23 @@ object Links {
         )
     }
 
+    fun pendingHome(c: Context, reqCode: Int = 4): PendingIntent {
+        val i = Intent(c, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_OPEN_HOME)
+            .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_HOME)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
+        return PendingIntent.getActivity(
+            c,
+            reqCode,
+            i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
     fun launcherApps(c: Context): List<Pair<String, String>> {
         val pm = c.packageManager
         val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
