@@ -29,7 +29,12 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
 
     private val linePath = Path()
     private val linePath2 = Path()
+    private val bandPath = Path()
     private val barRect = RectF()
+    private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#144F46E5")
+    }
 
     private val dayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -105,7 +110,7 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
         val count = items.size.coerceAtLeast(1)
         val desiredW = (count * colWidthPx() + 16f * d).roundToInt()
         val minW = MeasureSpec.getSize(widthMeasureSpec)
-        val h = (212f * d).roundToInt()
+        val h = (246f * d).roundToInt()
         setMeasuredDimension(max(desiredW, minW), h)
     }
 
@@ -141,8 +146,10 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
 
     private fun drawConditions(canvas: Canvas, colW: Float, startX: Float) {
         val n = items.size
-        val iconSize = (24f * d).roundToInt()
-        val iconTop = (44f * d).roundToInt()
+        val dayIconSize = (24f * d).roundToInt()
+        val dayIconTop = (44f * d).roundToInt()
+        val nightIconSize = (22f * d).roundToInt()
+        val nightIconTop = (height - 28f * d).roundToInt()
 
         var minT = Double.MAX_VALUE
         var maxT = -Double.MAX_VALUE
@@ -152,7 +159,7 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
         }
         val span = (maxT - minT).coerceAtLeast(4.0)
         val chartTop = 94f * d
-        val chartBottom = 160f * d
+        val chartBottom = 158f * d
 
         fun yFor(t: Double): Float {
             val ratio = ((maxT - t) / span).toFloat().coerceIn(0f, 1f)
@@ -179,27 +186,51 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
             minPts[i * 2] = cx
             minPts[i * 2 + 1] = yLo
 
-            // Weather icon
-            drawableFor(Weather.iconRes(item.weatherCode))?.let { dr ->
-                val l = (cx - iconSize / 2f).roundToInt()
-                dr.setBounds(l, iconTop, l + iconSize, iconTop + iconSize)
+            // Daytime weather icon (top)
+            drawableFor(Weather.iconRes(item.weatherCode, isDay = true))?.let { dr ->
+                val l = (cx - dayIconSize / 2f).roundToInt()
+                dr.setBounds(l, dayIconTop, l + dayIconSize, dayIconTop + dayIconSize)
                 dr.draw(canvas)
             }
 
-            // Rain probability bar + text at bottom
+            // Rain probability bar + text (only when > 0%)
             if (item.precipProbMax > 0) {
+                val barBottom = nightIconTop - 22f * d
                 val barH = (item.precipProbMax / 100f) * 14f * d
                 barPaint.color = Pal.INDIGO_L
-                barRect.set(cx - 8f * d, height - 26f * d - barH, cx + 8f * d, height - 26f * d)
+                barRect.set(cx - 8f * d, barBottom - barH, cx + 8f * d, barBottom)
                 canvas.drawRoundRect(barRect, 4f * d, 4f * d, barPaint)
-                canvas.drawText("${item.precipProbMax}%", cx, height - 10f * d, rainPaint)
-            } else {
-                canvas.drawText("0%", cx, height - 10f * d, valSubPaint)
+                canvas.drawText("${item.precipProbMax}%", cx, nightIconTop - 8f * d, rainPaint)
+            }
+
+            // Nighttime weather icon (bottom)
+            drawableFor(Weather.iconRes(item.nightWeatherCode, isDay = false))?.let { dr ->
+                val l = (cx - nightIconSize / 2f).roundToInt()
+                dr.setBounds(l, nightIconTop, l + nightIconSize, nightIconTop + nightIconSize)
+                dr.draw(canvas)
             }
         }
 
         buildSmoothPath(linePath, maxPts, n)
         buildSmoothPath(linePath2, minPts, n)
+
+        // Soft translucent band between day & night curves
+        if (n >= 2) {
+            bandPath.reset()
+            bandPath.moveTo(maxPts[0], maxPts[1])
+            for (i in 0 until n - 1) {
+                val midX = (maxPts[i * 2] + maxPts[(i + 1) * 2]) * 0.5f
+                bandPath.cubicTo(midX, maxPts[i * 2 + 1], midX, maxPts[(i + 1) * 2 + 1], maxPts[(i + 1) * 2], maxPts[(i + 1) * 2 + 1])
+            }
+            bandPath.lineTo(minPts[(n - 1) * 2], minPts[(n - 1) * 2 + 1])
+            for (i in n - 1 downTo 1) {
+                val midX = (minPts[i * 2] + minPts[(i - 1) * 2]) * 0.5f
+                bandPath.cubicTo(midX, minPts[i * 2 + 1], midX, minPts[(i - 1) * 2 + 1], minPts[(i - 1) * 2], minPts[(i - 1) * 2 + 1])
+            }
+            bandPath.close()
+            canvas.drawPath(bandPath, bandPaint)
+        }
+
         canvas.drawPath(linePath, maxLinePaint)
         canvas.drawPath(linePath2, minLinePaint)
 
@@ -402,7 +433,7 @@ class HourlyForecastChartView(ctx: Context) : View(ctx) {
             pts[i * 2] = cx
             pts[i * 2 + 1] = y
 
-            drawableFor(Weather.iconRes(item.weatherCode))?.let { dr ->
+            drawableFor(Weather.iconRes(item.weatherCode, isDay = item.isDay))?.let { dr ->
                 val l = (cx - iconSize / 2f).roundToInt()
                 dr.setBounds(l, iconTop, l + iconSize, iconTop + iconSize)
                 dr.draw(canvas)

@@ -115,7 +115,7 @@ object Weather {
             "&current=temperature_2m,apparent_temperature,is_day,weather_code,relative_humidity_2m,dew_point_2m,precipitation,wind_speed_10m,wind_direction_10m,uv_index" +
             "&hourly=temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,uv_index,is_day" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant" +
-            "&timezone=auto&forecast_days=8&forecast_hours=48"
+            "&timezone=auto&forecast_days=8"
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 10_000
         conn.readTimeout = 10_000
@@ -187,18 +187,15 @@ object Weather {
         }
     }
 
-    fun iconRes(code: Int): Int = when (code) {
-        0 -> R.drawable.ic_wx_sun
-        1, 2 -> R.drawable.ic_wx_partly
+    fun iconRes(code: Int, isDay: Boolean = true): Int = when (code) {
+        0, 1 -> if (isDay) R.drawable.ic_wx_sun else R.drawable.ic_wx_moon
+        2 -> if (isDay) R.drawable.ic_wx_partly else R.drawable.ic_wx_partly_night
         3 -> R.drawable.ic_wx_cloud
         45, 48 -> R.drawable.ic_wx_fog
-        in 51..57 -> R.drawable.ic_wx_drizzle
-        in 61..67 -> R.drawable.ic_wx_rain
-        in 71..77 -> R.drawable.ic_wx_snow
-        in 80..82 -> R.drawable.ic_wx_drizzle
-        85, 86 -> R.drawable.ic_wx_snow
+        in 51..57, in 61..67, in 80..82 -> R.drawable.ic_wx_rain
+        in 71..77, 85, 86 -> R.drawable.ic_wx_snow
         in 95..99 -> R.drawable.ic_wx_storm
-        else -> R.drawable.ic_wx_partly
+        else -> if (isDay) R.drawable.ic_wx_partly else R.drawable.ic_wx_partly_night
     }
 
     fun desc(code: Int): String = when (code) {

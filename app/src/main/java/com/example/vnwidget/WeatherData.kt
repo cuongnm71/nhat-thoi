@@ -27,6 +27,7 @@ data class DailyPoint(
     val dayLabel: String,
     val dateLabel: String,
     val weatherCode: Int,
+    val nightWeatherCode: Int,
     val tempMax: Double,
     val tempMin: Double,
     val precipProbMax: Int,
@@ -125,6 +126,86 @@ object WeatherData {
             }
 
             val todayIso = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            val nowHourPrefix = java.time.LocalDateTime.now()
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH"))
+
+            val dayCodesByDate = HashMap<String, ArrayList<Int>>()
+            val nightCodesByDate = HashMap<String, ArrayList<Int>>()
+            val hourlyList = ArrayList<HourlyPoint>()
+            if (hourlyObj != null) {
+                val times = hourlyObj.optJSONArray("time")
+                val temps = hourlyObj.optJSONArray("temperature_2m")
+                val codes = hourlyObj.optJSONArray("weather_code")
+                val probs = hourlyObj.optJSONArray("precipitation_probability")
+                val precs = hourlyObj.optJSONArray("precipitation")
+                val winds = hourlyObj.optJSONArray("wind_speed_10m")
+                val wdirs = hourlyObj.optJSONArray("wind_direction_10m")
+                val uvs = hourlyObj.optJSONArray("uv_index")
+                val isDays = hourlyObj.optJSONArray("is_day")
+                val totalH = times?.length() ?: 0
+                var startIdx = 0
+                for (i in 0 until totalH) {
+                    val iso = times?.optString(i, "").orEmpty()
+                    if (iso.length >= 13 && iso.substring(0, 13) >= nowHourPrefix) {
+                        startIdx = i
+                        break
+                    }
+                }
+                for (i in 0 until totalH) {
+                    val iso = times?.optString(i, "").orEmpty()
+                    if (iso.length < 13) continue
+                    val dateKey = iso.substring(0, 10)
+                    val hh = iso.substring(11, 13).toIntOrNull() ?: 12
+                    val code = optInt(codes, i, 0)
+                    if (hh in 6..17) {
+                        dayCodesByDate.getOrPut(dateKey) { ArrayList() }.add(code)
+                    } else if (hh >= 18) {
+                        nightCodesByDate.getOrPut(dateKey) { ArrayList() }.add(code)
+                    } else {
+                        val prevIso = runCatching {
+                            LocalDate.parse(dateKey).minusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)
+                        }.getOrNull()
+                        if (prevIso != null) {
+                            nightCodesByDate.getOrPut(prevIso) { ArrayList() }.add(code)
+                        }
+                    }
+                    if (i >= startIdx && hourlyList.size < 24) {
+                        val hhmm = if (iso.length >= 16) iso.substring(11, 16) else iso
+                        hourlyList.add(
+                            HourlyPoint(
+                                isoTime = iso,
+                                hourLabel = hhmm,
+                                temp = optDouble(temps, i, 0.0),
+                                weatherCode = code,
+                                isDay = optInt(isDays, i, 1) == 1,
+                                precipProb = optInt(probs, i, 0),
+                                precipMm = optDouble(precs, i, 0.0),
+                                windSpeed = optDouble(winds, i, 0.0),
+                                windDir = optDouble(wdirs, i, 0.0),
+                                uvIndex = optDouble(uvs, i, 0.0),
+                                aqi = airHourlyByIso[iso]
+                            )
+                        )
+                    }
+                }
+            }
+
+            fun pickRepCode(codes: List<Int>?, fallback: Int): Int {
+                if (codes.isNullOrEmpty()) return fallback
+                val severe = codes.maxByOrNull { c ->
+                    when {
+                        c >= 95 -> 5
+                        c in 61..86 -> 4
+                        c in 51..57 -> 3
+                        c in 45..48 -> 2
+                        c == 3 -> 1
+                        else -> 0
+                    }
+                } ?: fallback
+                if (severe >= 51) return severe
+                return codes.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: codes[codes.size / 2]
+            }
+
             val dailyList = ArrayList<DailyPoint>()
             if (dailyObj != null) {
                 val times = dailyObj.optJSONArray("time")
@@ -151,12 +232,14 @@ object WeatherData {
                     } else {
                         iso.substring(5)
                     }
+                    val dailyCode = optInt(codes, i, 0)
                     dailyList.add(
                         DailyPoint(
                             isoDate = iso,
                             dayLabel = dayLabel,
                             dateLabel = dateLabel,
-                            weatherCode = optInt(codes, i, 0),
+                            weatherCode = pickRepCode(dayCodesByDate[iso], dailyCode),
+                            nightWeatherCode = pickRepCode(nightCodesByDate[iso], dailyCode),
                             tempMax = optDouble(maxs, i, 0.0),
                             tempMin = optDouble(mins, i, 0.0),
                             precipProbMax = optInt(probs, i, 0),
@@ -165,39 +248,6 @@ object WeatherData {
                             windSpeedMax = optDouble(winds, i, 0.0),
                             windDirDom = optDouble(wdirs, i, 0.0),
                             aqiMax = airDailyMaxByDate[iso]
-                        )
-                    )
-                }
-            }
-
-            val hourlyList = ArrayList<HourlyPoint>()
-            if (hourlyObj != null) {
-                val times = hourlyObj.optJSONArray("time")
-                val temps = hourlyObj.optJSONArray("temperature_2m")
-                val codes = hourlyObj.optJSONArray("weather_code")
-                val probs = hourlyObj.optJSONArray("precipitation_probability")
-                val precs = hourlyObj.optJSONArray("precipitation")
-                val winds = hourlyObj.optJSONArray("wind_speed_10m")
-                val wdirs = hourlyObj.optJSONArray("wind_direction_10m")
-                val uvs = hourlyObj.optJSONArray("uv_index")
-                val isDays = hourlyObj.optJSONArray("is_day")
-                val n = minOf(times?.length() ?: 0, 24)
-                for (i in 0 until n) {
-                    val iso = times?.optString(i, "").orEmpty()
-                    val hhmm = if (iso.length >= 16) iso.substring(11, 16) else iso
-                    hourlyList.add(
-                        HourlyPoint(
-                            isoTime = iso,
-                            hourLabel = hhmm,
-                            temp = optDouble(temps, i, 0.0),
-                            weatherCode = optInt(codes, i, 0),
-                            isDay = optInt(isDays, i, 1) == 1,
-                            precipProb = optInt(probs, i, 0),
-                            precipMm = optDouble(precs, i, 0.0),
-                            windSpeed = optDouble(winds, i, 0.0),
-                            windDir = optDouble(wdirs, i, 0.0),
-                            uvIndex = optDouble(uvs, i, 0.0),
-                            aqi = airHourlyByIso[iso]
                         )
                     )
                 }

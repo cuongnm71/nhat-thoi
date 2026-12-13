@@ -884,7 +884,8 @@ object Renderer {
                 val code = cur.getInt("weather_code")
                 val pop0 = daily.getJSONArray("precipitation_probability_max").optInt(todayIdx)
 
-                wIconRes = Weather.iconRes(code)
+                val isDay = cur.optInt("is_day", 1) == 1
+                wIconRes = Weather.iconRes(code, isDay)
                 wTempTxt = "${cur.getDouble("temperature_2m").roundToLong()}\u00B0"
                 wDescTxt = "${Weather.desc(code)} \u2022 \uD83D\uDCA7$pop0%"
 
