@@ -169,7 +169,7 @@ object WeatherData {
                             nightCodesByDate.getOrPut(prevIso) { ArrayList() }.add(code)
                         }
                     }
-                    if (i >= startIdx && hourlyList.size < 24) {
+                    if (i >= startIdx && hourlyList.size < 48) {
                         val hhmm = if (iso.length >= 16) iso.substring(11, 16) else iso
                         hourlyList.add(
                             HourlyPoint(

@@ -115,7 +115,7 @@ object Weather {
             "&current=temperature_2m,apparent_temperature,is_day,weather_code,relative_humidity_2m,dew_point_2m,precipitation,wind_speed_10m,wind_direction_10m,uv_index" +
             "&hourly=temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,uv_index,is_day" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant" +
-            "&timezone=auto&forecast_days=8"
+            "&timezone=auto&forecast_days=16"
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 10_000
         conn.readTimeout = 10_000
@@ -139,7 +139,7 @@ object Weather {
     private fun fetchAir(prefs: SharedPreferences, lat: String, lon: String) {
         val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=$lat&longitude=$lon" +
             "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide" +
-            "&hourly=us_aqi,pm2_5&timezone=auto&forecast_days=5"
+            "&hourly=us_aqi,pm2_5&timezone=auto&forecast_days=7"
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 7_000
         conn.readTimeout = 7_000
