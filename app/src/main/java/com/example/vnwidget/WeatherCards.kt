@@ -48,12 +48,11 @@ abstract class SquareMetricCardView(ctx: Context) : View(ctx) {
     }
 
     protected fun drawRoundedCardBase(canvas: Canvas) {
-        val inset = 1f * d
-        val r = 16f * d
+        val inset = 0.5f * d
+        val r = 24f * d
         cardRect.set(inset, inset, width - inset, height - inset)
         fillPaint.color = Pal.CARD
         canvas.drawRoundRect(cardRect, r, r, fillPaint)
-        canvas.drawRoundRect(cardRect, r, r, borderPaint)
     }
 }
 

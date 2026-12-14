@@ -38,8 +38,11 @@ class FengTab(
     private val ctx: Context = ui.ctx
     private val prefs: SharedPreferences = ctx.getSharedPreferences("vnwidget", 0)
     private val rootWrap: LinearLayout = ui.col()
+    private val subBarWrap: LinearLayout = ui.col()
+    private val contentBody: LinearLayout = ui.col()
     private val scroll: ScrollView = ScrollView(ctx).apply {
         isVerticalScrollBarEnabled = false
+        clipToPadding = false
     }
 
     private val purposes: List<Purpose> = listOf(
@@ -134,13 +137,14 @@ class FengTab(
     private var refreshPickList: (() -> Unit)? = null
 
     init {
-        val barWrap = ui.col()
-        barWrap.setBackgroundColor(Color.WHITE)
+        subBarWrap.setBackgroundColor(Color.TRANSPARENT)
         val chipScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(ui.dp(24))
         }
         val chipRow = ui.row()
-        chipRow.setPadding(ui.dp(Space.LG), ui.dp(Space.SM), ui.dp(Space.LG), ui.dp(Space.SM))
+        chipRow.setPadding(ui.dp(Space.LG), ui.dp(2), ui.dp(Space.LG), ui.dp(Space.SM))
 
         val categories = listOf(
             "Ch\u1ECDn ng\u00E0y",
@@ -152,7 +156,7 @@ class FengTab(
         for (i in categories.indices) {
             val chip = ui.tv(categories[i], Type.CAPTION, Pal.SUB, bold = true)
             chip.gravity = Gravity.CENTER
-            chip.minHeight = ui.dp(Space.TOUCH_MIN)
+            chip.minHeight = ui.dp(38)
             chip.setPadding(ui.dp(Space.LG), ui.dp(Space.SM), ui.dp(Space.LG), ui.dp(Space.SM))
             chip.setOnClickListener {
                 if (activeSub != i) ui.hapticTick(chip)
@@ -161,18 +165,13 @@ class FengTab(
             subChipViews.add(chip)
             chipRow.addView(
                 chip,
-                ui.params(ui.WRAP, ui.dp(Space.TOUCH_MIN), right = if (i < categories.lastIndex) Space.SM else 0)
+                ui.params(ui.WRAP, ui.dp(38), right = if (i < categories.lastIndex) Space.SM else 0)
             )
         }
         chipScroll.addView(chipRow)
-        barWrap.addView(chipScroll, ui.params(ui.MATCH, ui.WRAP))
+        subBarWrap.addView(chipScroll, ui.params(ui.MATCH, ui.WRAP))
 
-        val barDiv = View(ctx)
-        barDiv.setBackgroundColor(Pal.DIVIDER)
-        barWrap.addView(barDiv, ui.params(ui.MATCH, ui.dp(1)))
-        rootWrap.addView(barWrap, ui.params(ui.MATCH, ui.WRAP))
-
-        val body = ui.col()
+        val body = contentBody
         val p = ui.dp(Space.LG)
         body.setPadding(p, p, p, p)
 
@@ -252,17 +251,39 @@ class FengTab(
             val chip = subChipViews[i]
             val sel = i == idx
             if (sel) {
-                chip.setTextColor(Color.WHITE)
-                chip.background = ui.rect(Pal.INDIGO, Radius.SM)
+                chip.setTextColor(Pal.ON_PRIMARY_CONTAINER)
+                chip.background = ui.rect(Pal.INDIGO_L, Radius.PILL)
             } else {
                 chip.setTextColor(Pal.SUB)
-                chip.background = ui.ripple(ui.rect(Pal.FIELD, Radius.SM, Pal.BORDER, 1), Radius.SM)
+                chip.background = ui.ripple(ui.rect(Pal.SURFACE_LOW, Radius.PILL), Radius.PILL)
             }
         }
         scroll.scrollTo(0, 0)
     }
 
     fun view(): View = rootWrap
+
+    fun subChipBar(): View = subBarWrap
+
+    fun setTopHeaderPadding(px: Int) {
+        val p = ui.dp(Space.LG)
+        contentBody.setPadding(p, px + ui.dp(Space.SM), p, p)
+    }
+
+    fun setOnScrollListener(listener: (Int) -> Unit) {
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ -> listener(scrollY) }
+    }
+
+    fun currentScrollY(): Int = scroll.scrollY
+
+    fun headerSubtitle(): String {
+        val y = savedOwnerYear()
+        return if (y in 1900..2100) {
+            "Gia ch\u1EE7 $y \u00B7 ${Lunar.yearCanChi(y)}"
+        } else {
+            ""
+        }
+    }
 
     fun onShow() {
         val nextYm = monthProvider()
@@ -292,7 +313,7 @@ class FengTab(
 
     private fun buildPick(root: LinearLayout) {
         val c = ui.card(root)
-        c.addView(ui.tv("Ch\u1ECDn Ng\u00E0y Theo M\u1EE5c \u0110\u00EDch", Type.TITLE, Pal.DARK, true))
+        c.addView(ui.tv("Ch\u1ECDn ng\u00E0y theo m\u1EE5c \u0111\u00EDch", Type.TITLE, Pal.DARK, true))
         c.addView(
             ui.tv(
                 "L\u1ECDc ng\u00E0y Ho\u00E0ng \u0111\u1EA1o, h\u1EE3p Tr\u1EF1c, tr\u00E1nh Nguy\u1EC7t k\u1EF5 \u2013 Tam n\u01B0\u01A1ng v\u00E0 ng\u00E0y xung tu\u1ED5i.",
@@ -365,7 +386,7 @@ class FengTab(
                         )
                     )
                     meta.addView(
-                        ui.tv("Tr\u1EF1c $truc \u2022 Ho\u00E0ng \u0111\u1EA1o \u2022 Ch\u1EA1m xem chi ti\u1EBFt", Type.CAPTION, Pal.GREEN)
+                        ui.tv("Tr\u1EF1c $truc \u2022 Ho\u00E0ng \u0111\u1EA1o", Type.CAPTION, Pal.GREEN)
                     )
                     item.addView(meta, ui.params(0, ui.WRAP, weight = 1f, right = Space.SM))
                     item.addView(ui.iconView(R.drawable.ic_chevron_right, 18, Pal.GREEN))

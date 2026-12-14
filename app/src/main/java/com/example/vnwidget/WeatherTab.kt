@@ -25,7 +25,8 @@ import kotlin.math.roundToInt
 class WeatherTab(
     private val ui: Ui,
     private val askPerms: (Array<String>, () -> Unit) -> Unit,
-    private val onLocationChanged: () -> Unit
+    private val onLocationChanged: () -> Unit,
+    private val onHeaderChanged: () -> Unit = {}
 ) {
     private val ctx: Context = ui.ctx
     private val prefs: SharedPreferences = ctx.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE)
@@ -33,7 +34,9 @@ class WeatherTab(
 
     private val scroll = ScrollView(ctx).apply {
         isVerticalScrollBarEnabled = false
+        clipToPadding = false
     }
+    private val contentRoot = ui.col()
 
     private lateinit var locNameTv: TextView
     private lateinit var updatedTv: TextView
@@ -94,6 +97,35 @@ class WeatherTab(
 
     fun view(): View = scroll
 
+    fun setTopHeaderPadding(px: Int) {
+        val p = ui.dp(Space.LG)
+        contentRoot.setPadding(p, px + ui.dp(Space.SM), p, p)
+    }
+
+    fun setOnScrollListener(listener: (Int) -> Unit) {
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ -> listener(scrollY) }
+    }
+
+    fun currentScrollY(): Int = scroll.scrollY
+
+    fun headerTitle(): String {
+        val name = (prefs.getString("name", Weather.DEFAULT_NAME) ?: Weather.DEFAULT_NAME)
+            .ifBlank { Weather.DEFAULT_NAME }
+        return "$name \u25BE"
+    }
+
+    fun headerSubtitle(): String = if (::updatedTv.isInitialized) updatedTv.text.toString() else "Open-Meteo"
+
+    fun isLoading(): Boolean = loading
+
+    fun openLocationPicker() {
+        openLocationDialog()
+    }
+
+    fun refreshNow() {
+        refreshWeather(force = true)
+    }
+
     fun onShow() {
         renderFromCache()
         val snap = currentSnapshot
@@ -109,51 +141,24 @@ class WeatherTab(
     }
 
     private fun buildUi() {
-        val root = ui.col()
+        val root = contentRoot
         val p = ui.dp(Space.LG)
         root.setPadding(p, p, p, p)
 
-        // Top action bar: Location selector + Refresh button
-        val topBar = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
-        val locBtn = ui.row().apply {
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = ui.dp(44)
-            setPadding(ui.dp(Space.MD), ui.dp(Space.SM), ui.dp(Space.MD), ui.dp(Space.SM))
-            background = ui.ripple(ui.rect(Pal.CARD, Radius.SM, Pal.BORDER, 1), Radius.SM)
-            setOnClickListener { openLocationDialog() }
-        }
+        // Hidden references kept for state sync with GlassHeaderView
         locNameTv = ui.tv(
             prefs.getString("name", Weather.DEFAULT_NAME) ?: Weather.DEFAULT_NAME,
             Type.TITLE,
             Pal.DARK,
             bold = true
-        ).apply {
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        }
-        locBtn.addView(locNameTv, ui.params(0, ui.WRAP, weight = 1f, right = Space.XS))
-        locBtn.addView(ui.iconView(R.drawable.ic_chevron_down, 18, Pal.SUB), ui.params(ui.dp(18), ui.dp(18)))
-        topBar.addView(locBtn, ui.params(0, ui.WRAP, weight = 1f, right = Space.SM))
-
-        refreshBtn = ui.tv("L\u00E0m m\u1EDBi", Type.CAPTION, Pal.INDIGO, bold = true, center = true).apply {
-            gravity = Gravity.CENTER
-            minimumHeight = ui.dp(44)
-            setPadding(ui.dp(Space.MD), 0, ui.dp(Space.MD), 0)
-            background = ui.ripple(ui.rect(Pal.INDIGO_L, Radius.SM, Pal.INDIGO_15, 1), Radius.SM)
-            setOnClickListener {
-                ui.hapticTick(this)
-                refreshWeather(force = true)
-            }
-        }
-        topBar.addView(refreshBtn, ui.params(ui.WRAP, ui.dp(44)))
-        root.addView(topBar, ui.params(ui.MATCH, ui.WRAP, bottom = Space.MD))
+        )
+        refreshBtn = ui.tv("L\u00E0m m\u1EDBi", Type.CAPTION, Pal.INDIGO, bold = true, center = true)
 
         // Frameless centered hero current weather section
         val heroWrap = ui.col().apply {
-            setPadding(0, ui.dp(Space.XS), 0, ui.dp(Space.LG))
+            setPadding(0, ui.dp(Space.SM), 0, ui.dp(Space.LG))
         }
-        updatedTv = ui.tv("Ch\u01B0a c\u1EADp nh\u1EADt", Type.CAPTION, Pal.SUB)
-        heroWrap.addView(updatedTv, ui.params(ui.MATCH, ui.WRAP, bottom = Space.MD))
+        updatedTv = ui.tv("Ch\u01B0a c\u1EADp nh\u1EADt", Type.CAPTION, Pal.SUB, center = true)
 
         heroDescTv = ui.tv("\u0110ang t\u1EA3i th\u1EDDi ti\u1EBFt\u2026", 18f, Pal.BODY, center = true)
         heroWrap.addView(heroDescTv, ui.params(ui.MATCH, ui.WRAP, bottom = Space.XS))
@@ -289,11 +294,12 @@ class WeatherTab(
         }
         for (i in pills.indices) {
             val tv = pills[i]
+            tv.minimumHeight = ui.dp(40)
             if (i == activeIdx) {
-                tv.background = ui.rect(Pal.INDIGO, Radius.SM)
+                tv.background = ui.rect(Pal.INDIGO, Radius.PILL)
                 tv.setTextColor(Color.WHITE)
             } else {
-                tv.background = ui.rect(Pal.FIELD, Radius.SM, Pal.BORDER, 1)
+                tv.background = ui.rect(Pal.SURFACE_LOW, Radius.PILL)
                 tv.setTextColor(Pal.SUB)
             }
         }
@@ -335,6 +341,7 @@ class WeatherTab(
         uvCard.setData(snap.uvCurrent ?: snap.uvTodayMax)
         humidityCard.setData(snap.humidity, snap.dewPoint)
         feelsCard.setData(snap.temp, snap.feelsLike)
+        onHeaderChanged()
     }
 
     private fun refreshWeather(force: Boolean) {
@@ -342,6 +349,7 @@ class WeatherTab(
         loading = true
         refreshBtn.text = "\u0110ang t\u1EA3i\u2026"
         refreshBtn.isEnabled = false
+        onHeaderChanged()
         val appCtx = ctx.applicationContext
         Thread {
             var ok = true
@@ -357,6 +365,7 @@ class WeatherTab(
                 refreshBtn.text = "L\u00E0m m\u1EDBi"
                 refreshBtn.isEnabled = true
                 renderFromCache()
+                onHeaderChanged()
                 if (!ok) {
                     ui.toast("Kh\u00F4ng t\u1EA3i \u0111\u01B0\u1EE3c d\u1EEF li\u1EC7u th\u1EDDi ti\u1EBFt.")
                 }

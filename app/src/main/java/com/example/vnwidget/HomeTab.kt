@@ -23,7 +23,8 @@ import kotlin.math.abs
 class HomeTab(
     private val ui: Ui,
     private val onDetail: (LocalDate) -> Unit,
-    private val onOpenProfile: () -> Unit = {}
+    private val onOpenProfile: () -> Unit = {},
+    private val onMonthChanged: () -> Unit = {}
 ) {
     companion object {
         val DOW: Array<String> = arrayOf(
@@ -116,7 +117,9 @@ class HomeTab(
     private var sel: LocalDate = LocalDate.now()
     private val scroll = ScrollView(ui.ctx).apply {
         isVerticalScrollBarEnabled = false
+        clipToPadding = false
     }
+    private val contentRoot = ui.col()
     private val calBox = SwipeableCol(
         ui.ctx,
         ui.dp(40).toFloat(),
@@ -131,18 +134,30 @@ class HomeTab(
     private val gioBox = ui.col()
 
     init {
-        val root = ui.col()
         val p = ui.dp(Space.LG)
-        root.setPadding(p, p, p, p)
+        contentRoot.setPadding(p, p, p, p)
         buildCalendarShell()
-        root.addView(calBox, ui.params(ui.MATCH, ui.WRAP, bottom = Space.LG))
-        root.addView(detailBox, ui.params(ui.MATCH, ui.WRAP, bottom = Space.LG))
-        root.addView(gioBox, ui.params(ui.MATCH, ui.WRAP, bottom = Space.LG))
-        scroll.addView(root)
+        contentRoot.addView(calBox, ui.params(ui.MATCH, ui.WRAP, bottom = Space.LG))
+        contentRoot.addView(detailBox, ui.params(ui.MATCH, ui.WRAP, bottom = Space.LG))
+        contentRoot.addView(gioBox, ui.params(ui.MATCH, ui.WRAP, bottom = Space.LG))
+        scroll.addView(contentRoot)
         renderAll()
     }
 
     fun view(): View = scroll
+
+    fun setTopHeaderPadding(px: Int) {
+        val p = ui.dp(Space.LG)
+        contentRoot.setPadding(p, px + ui.dp(Space.SM), p, p)
+    }
+
+    fun setOnScrollListener(listener: (Int) -> Unit) {
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ -> listener(scrollY) }
+    }
+
+    fun currentScrollY(): Int = scroll.scrollY
+
+    fun headerSubtitle(): String = "Th\u00E1ng ${ym.monthValue} \u00B7 ${ym.year}"
 
     fun goToday() {
         ym = YearMonth.now()
@@ -306,10 +321,10 @@ class HomeTab(
 
     private fun buildCalendarShell() {
         calBox.removeAllViews()
-        calBox.background = ui.rect(Pal.CARD, Radius.LG, Pal.BORDER, 1)
+        calBox.background = ui.rect(Pal.CARD, Radius.LG)
         val p = ui.dp(Space.LG)
         calBox.setPadding(p, p, p, ui.dp(Space.MD))
-        ui.applyCardElevation(calBox, 2)
+        ui.applyCardElevation(calBox, 1)
 
         val header = ui.row()
         header.gravity = Gravity.CENTER_VERTICAL
@@ -456,6 +471,7 @@ class HomeTab(
 
         monthTitleTv.text = "TH\u00C1NG ${ym.monthValue}, ${ym.year}"
         monthSubTv.text = "Th\u00E1ng ${midInfo.canChiMonth} \u2022 N\u0103m ${midInfo.canChiYear}"
+        onMonthChanged()
 
         val firstOfMonth = ym.atDay(1)
         val offset = firstOfMonth.dayOfWeek.value - 1
@@ -579,10 +595,10 @@ class HomeTab(
         val dayEvents = eventsForDate(sel, info, Events.load(ui.ctx))
 
         detailBox.removeAllViews()
-        detailBox.background = ui.rect(Pal.CARD, Radius.LG, Pal.BORDER, 1)
+        detailBox.background = ui.rect(Pal.CARD, Radius.LG)
         val p = ui.dp(Space.LG)
         detailBox.setPadding(p, p, p, p)
-        ui.applyCardElevation(detailBox, 2)
+        ui.applyCardElevation(detailBox, 1)
 
         val topRow = ui.row()
         topRow.gravity = Gravity.CENTER_VERTICAL
@@ -634,9 +650,7 @@ class HomeTab(
         badge.setPadding(ui.dp(Space.MD), ui.dp(Space.XS), ui.dp(Space.MD), ui.dp(Space.XS))
         badge.background = ui.rect(
             if (info.isHd) Pal.GREEN_L else Pal.RED_L,
-            Radius.SM,
-            if (info.isHd) Pal.GREEN_B else Pal.RED_B,
-            1
+            Radius.PILL
         )
         rightCol.addView(badge, ui.params(ui.WRAP, ui.WRAP))
 
@@ -683,9 +697,9 @@ class HomeTab(
         evBanner.gravity = Gravity.CENTER_VERTICAL
         evBanner.minimumHeight = ui.dp(36)
         evBanner.background = if (hasEv) {
-            ui.rect(Pal.AMBER_L, Radius.SM, Pal.AMBER_B, 1)
+            ui.rect(Pal.AMBER_L, Radius.MD)
         } else {
-            ui.rect(Pal.FIELD, Radius.SM, Pal.BORDER, 1)
+            ui.rect(Pal.SURFACE_LOW, Radius.MD)
         }
         evBanner.setPadding(ui.dp(Space.MD), ui.dp(Space.SM), ui.dp(Space.MD), ui.dp(Space.SM))
         val evDot = View(ui.ctx)

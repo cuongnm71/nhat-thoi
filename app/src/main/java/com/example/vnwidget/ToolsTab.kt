@@ -41,7 +41,8 @@ import kotlin.math.min
 
 class ToolsTab(
     private val ui: Ui,
-    private val askPerms: (Array<String>, () -> Unit) -> Unit
+    private val askPerms: (Array<String>, () -> Unit) -> Unit,
+    private val onPreviewKindChanged: () -> Unit = {}
 ) {
     private class Slider(
         val min: Int,
@@ -84,8 +85,8 @@ class ToolsTab(
     private lateinit var previewFrame: FrameLayout
     private lateinit var stageBgBtn: FrameLayout
     private lateinit var stageBgDot: View
-    private lateinit var addWidgetBtn: TextView
-    private lateinit var togglePreviewBtn: TextView
+    private lateinit var togglePreviewBtn: FrameLayout
+    private lateinit var togglePreviewIcon: android.widget.ImageView
     private lateinit var bottomBar: LinearLayout
     private lateinit var discardBtn: Button
     private lateinit var saveBtn: Button
@@ -130,6 +131,18 @@ class ToolsTab(
     }
 
     fun view(): View = rootWrap
+
+    fun setTopHeaderPadding(px: Int) {
+        rootWrap.setPadding(0, px, 0, 0)
+    }
+
+    fun setOnScrollListener(listener: (Int) -> Unit) {
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ -> listener(scrollY) }
+    }
+
+    fun currentScrollY(): Int = scroll.scrollY
+
+    fun currentPreviewKind(): String = previewKind
 
     private fun widgetClassFor(kind: String): Class<*> = when (kind) {
         "2x1" -> Widget2x1::class.java
@@ -227,7 +240,7 @@ class ToolsTab(
     }
 
     private inner class StageWallpaperDrawable(private val mode: Int) : Drawable() {
-        private val radiusPx = ui.dp(18).toFloat()
+        private val radiusPx = ui.dp(Radius.LG).toFloat()
         private val strokePx = ui.dp(1).toFloat().coerceAtLeast(1f)
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val orbPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -428,29 +441,32 @@ class ToolsTab(
         if (!::previewFrame.isInitialized) return
         if (previewHiddenManual) {
             previewFrame.visibility = View.GONE
-            if (::togglePreviewBtn.isInitialized) {
-                togglePreviewBtn.text = "\u25BE"
+            if (::togglePreviewBtn.isInitialized && ::togglePreviewIcon.isInitialized) {
+                togglePreviewIcon.rotation = 0f
+                togglePreviewIcon.setColorFilter(Pal.INDIGO, android.graphics.PorterDuff.Mode.SRC_IN)
                 togglePreviewBtn.contentDescription = "Hi\u1EC7n m\u1EABu xem tr\u01B0\u1EDBc"
-                togglePreviewBtn.setTextColor(Pal.INDIGO)
                 togglePreviewBtn.background = ui.ripple(
-                    ui.rect(Pal.INDIGO_L, Radius.SM, Pal.INDIGO_15, 1),
-                    Radius.SM
+                    ui.rect(Pal.INDIGO_L, Radius.PILL),
+                    Radius.PILL
                 )
             }
             return
         }
         previewFrame.visibility = View.VISIBLE
-        if (::togglePreviewBtn.isInitialized) {
-            togglePreviewBtn.text = if (previewAutoCompact) "\u25BE" else "\u25B4"
+        if (::togglePreviewBtn.isInitialized && ::togglePreviewIcon.isInitialized) {
+            togglePreviewIcon.rotation = if (previewAutoCompact) 0f else 180f
+            togglePreviewIcon.setColorFilter(
+                if (previewAutoCompact) Pal.INDIGO else Pal.SUB,
+                android.graphics.PorterDuff.Mode.SRC_IN
+            )
             togglePreviewBtn.contentDescription = if (previewAutoCompact) {
                 "M\u1EDF r\u1ED9ng m\u1EABu xem tr\u01B0\u1EDBc"
             } else {
                 "Thu g\u1ECDn m\u1EABu xem tr\u01B0\u1EDBc"
             }
-            togglePreviewBtn.setTextColor(if (previewAutoCompact) Pal.INDIGO else Pal.SUB)
             togglePreviewBtn.background = ui.ripple(
-                ui.rect(if (previewAutoCompact) Pal.INDIGO_L else Color.WHITE, Radius.SM, Pal.BORDER, 1),
-                Radius.SM
+                ui.rect(if (previewAutoCompact) Pal.INDIGO_L else Color.WHITE, Radius.PILL),
+                Radius.PILL
             )
         }
         applyPreviewScale(animate)
@@ -573,8 +589,8 @@ class ToolsTab(
         ctrlRow.gravity = Gravity.CENTER_VERTICAL
 
         val kindWrap = ui.row()
-        kindWrap.background = ui.rect(Color.WHITE, Radius.SM, Pal.BORDER, 1)
-        kindWrap.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2))
+        kindWrap.background = ui.rect(Color.WHITE, Radius.PILL)
+        kindWrap.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
         for (k in listOf("2x1", "4x1", "4x2")) {
             val btn = ui.tv(k, Type.CAPTION, Pal.SUB, bold = true, tabular = true)
             btn.gravity = Gravity.CENTER
@@ -594,14 +610,14 @@ class ToolsTab(
                 renderPreview()
             }
             kindButtons[k] = btn
-            kindWrap.addView(btn, ui.params(ui.dp(34), ui.dp(34)))
+            kindWrap.addView(btn, ui.params(ui.dp(40), ui.dp(34)))
         }
-        ctrlRow.addView(kindWrap, ui.params(ui.WRAP, ui.WRAP, right = 4))
+        ctrlRow.addView(kindWrap, ui.params(ui.WRAP, ui.WRAP, right = 6))
 
         // Compact 3-mode cycling backdrop button (Color -> Dark -> Light) next to size toggle
         stageBgDot = View(ctx)
         stageBgBtn = FrameLayout(ctx).apply {
-            background = ui.ripple(ui.rect(Color.WHITE, Radius.SM, Pal.BORDER, 1), Radius.SM)
+            background = ui.ripple(ui.rect(Color.WHITE, Radius.PILL), Radius.PILL)
             addView(stageBgDot, FrameLayout.LayoutParams(ui.dp(18), ui.dp(18), Gravity.CENTER))
             setOnClickListener {
                 ui.hapticTick(this)
@@ -609,35 +625,14 @@ class ToolsTab(
             }
         }
         updateStageBackdropButton(animatePop = false)
-        ctrlRow.addView(stageBgBtn, ui.params(ui.dp(36), ui.dp(38)))
+        ctrlRow.addView(stageBgBtn, ui.params(ui.dp(40), ui.dp(40)))
 
         ctrlRow.addView(View(ctx), ui.params(0, ui.dp(1), weight = 1f))
 
-        // Quick Add Widget button showing currently selected size (e.g. "+ Them 4x2")
-        addWidgetBtn = ui.tv("+ Th\u00EAm $previewKind", Type.CAPTION, Color.WHITE, bold = true, tabular = true).apply {
-            gravity = Gravity.CENTER
-            maxLines = 1
-            minHeight = ui.dp(38)
-            setPadding(ui.dp(10), 0, ui.dp(10), 0)
-            contentDescription = "Th\u00EAm widget $previewKind ra m\u00E0n h\u00ECnh ch\u00EDnh"
-            background = ui.ripple(
-                ui.rect(Pal.INDIGO, Radius.SM),
-                Radius.SM,
-                Color.parseColor("#3DFFFFFF")
-            )
-            setOnClickListener {
-                ui.hapticTick(this)
-                pinCurrentWidget()
-            }
-        }
-        ctrlRow.addView(addWidgetBtn, ui.params(ui.WRAP, ui.dp(38), right = 4))
-
         // Compact icon toggle button for collapse/expand preview
-        togglePreviewBtn = ui.tv("", Type.TITLE, Pal.SUB, bold = true).apply {
-            gravity = Gravity.CENTER
-            maxLines = 1
-            minHeight = ui.dp(38)
-            setPadding(0, 0, 0, 0)
+        togglePreviewIcon = ui.iconView(R.drawable.ic_chevron_down, 18, Pal.SUB)
+        togglePreviewBtn = FrameLayout(ctx).apply {
+            addView(togglePreviewIcon, FrameLayout.LayoutParams(ui.dp(18), ui.dp(18), Gravity.CENTER))
             setOnClickListener {
                 ui.hapticTick(this)
                 if (previewHiddenManual) {
@@ -652,18 +647,18 @@ class ToolsTab(
                 updatePreviewVisibilityAndScale(animate = true)
             }
         }
-        ctrlRow.addView(togglePreviewBtn, ui.params(ui.dp(34), ui.dp(38), right = 4))
+        ctrlRow.addView(togglePreviewBtn, ui.params(ui.dp(40), ui.dp(40), right = 6))
 
         // Compact reset button
         val resetBtn = ui.tv("\u21BA", Type.TITLE, Pal.SUB, bold = true).apply {
             gravity = Gravity.CENTER
-            minWidth = ui.dp(34)
-            minHeight = ui.dp(38)
+            minWidth = ui.dp(40)
+            minHeight = ui.dp(40)
             contentDescription = "Kh\u00F4i ph\u1EE5c m\u1EB7c \u0111\u1ECBnh"
-            background = ui.ripple(ui.rect(Color.WHITE, Radius.SM, Pal.BORDER, 1), Radius.SM)
+            background = ui.ripple(ui.rect(Color.WHITE, Radius.PILL), Radius.PILL)
             setOnClickListener { confirmResetDefaults() }
         }
-        ctrlRow.addView(resetBtn, ui.params(ui.dp(34), ui.dp(38)))
+        ctrlRow.addView(resetBtn, ui.params(ui.dp(40), ui.dp(40)))
 
         previewStageWrap.addView(ctrlRow, ui.params(ui.MATCH, ui.WRAP))
         updateKindButtons()
@@ -693,6 +688,8 @@ class ToolsTab(
         // Compact horizontal category chip bar
         val chipScroll = HorizontalScrollView(ctx).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(ui.dp(24))
         }
         val chipRow = ui.row()
         chipRow.setPadding(ui.dp(Space.MD), ui.dp(6), ui.dp(Space.MD), ui.dp(6))
@@ -833,11 +830,11 @@ class ToolsTab(
             val chip = groupChips[i]
             val sel = i == idx
             if (sel) {
-                chip.setTextColor(Color.WHITE)
-                chip.background = ui.rect(Pal.INDIGO, Radius.SM)
+                chip.setTextColor(Pal.ON_PRIMARY_CONTAINER)
+                chip.background = ui.rect(Pal.INDIGO_L, Radius.PILL)
             } else {
                 chip.setTextColor(Pal.SUB)
-                chip.background = ui.ripple(ui.rect(Pal.FIELD, Radius.SM, Pal.BORDER, 1), Radius.SM)
+                chip.background = ui.ripple(ui.rect(Pal.SURFACE_LOW, Radius.PILL), Radius.PILL)
             }
         }
         scroll.scrollTo(0, 0)
@@ -1049,8 +1046,8 @@ class ToolsTab(
 
     private fun panelCard(parent: LinearLayout): LinearLayout {
         val c = ui.col()
-        c.background = ui.rect(Pal.CARD, Radius.MD, Pal.BORDER, 1)
-        val p = ui.dp(14)
+        c.background = ui.rect(Pal.CARD, Radius.LG)
+        val p = ui.dp(Space.LG)
         c.setPadding(p, p, p, p)
         ui.applyCardElevation(c, 1)
         parent.addView(c, ui.params(ui.MATCH, ui.WRAP, bottom = Space.MD))
@@ -1337,12 +1334,9 @@ class ToolsTab(
         for ((k, b) in kindButtons) {
             val sel = k == previewKind
             b.setTextColor(if (sel) Color.WHITE else Pal.SUB)
-            b.background = if (sel) ui.rect(Pal.INDIGO, Radius.INNER) else null
+            b.background = if (sel) ui.rect(Pal.INDIGO, Radius.PILL) else null
         }
-        if (::addWidgetBtn.isInitialized) {
-            addWidgetBtn.text = "+ Th\u00EAm $previewKind"
-            addWidgetBtn.contentDescription = "Th\u00EAm widget $previewKind ra m\u00E0n h\u00ECnh ch\u00EDnh"
-        }
+        onPreviewKindChanged()
     }
 
     private fun renderPreview() {

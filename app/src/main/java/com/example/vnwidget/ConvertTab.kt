@@ -18,7 +18,9 @@ import java.time.temporal.IsoFields
 class ConvertTab(private val ui: Ui) {
     private val scroll = ScrollView(ui.ctx).apply {
         isVerticalScrollBarEnabled = false
+        clipToPadding = false
     }
+    private val contentRoot = ui.col()
     private val today = LocalDate.now()
     private val eD = ui.input(today.dayOfMonth.toString())
     private val eM = ui.input(today.monthValue.toString())
@@ -34,13 +36,13 @@ class ConvertTab(private val ui: Ui) {
     private var syncedAgeYear: String = ""
 
     init {
-        val root = ui.col()
+        val root = contentRoot
         val p = ui.dp(Space.LG)
         root.setPadding(p, p, p, p)
 
         val card = ui.card(root)
         card.addView(
-            ui.tv("\u0110\u1ED5i Ng\u00E0y \u00C2m - D\u01B0\u01A1ng", Type.TITLE, Pal.DARK, bold = true)
+            ui.tv("Tra c\u1EE9u nhanh", Type.TITLE, Pal.DARK, bold = true)
         )
         card.addView(
             ui.tv(
@@ -53,8 +55,8 @@ class ConvertTab(private val ui: Ui) {
 
         // Segmented control: Solar -> Lunar | Lunar -> Solar
         val segWrap = ui.row()
-        segWrap.background = ui.rect(Pal.FIELD, Radius.SM, Pal.BORDER, 1)
-        segWrap.setPadding(ui.dp(2), ui.dp(2), ui.dp(2), ui.dp(2))
+        segWrap.background = ui.rect(Pal.SURFACE_LOW, Radius.PILL)
+        segWrap.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3))
         segSolar = segmentBtn("D\u01B0\u01A1ng \u2192 \u00C2m") { setLunarMode(false) }
         segLunar = segmentBtn("\u00C2m \u2192 D\u01B0\u01A1ng") { setLunarMode(true) }
         segWrap.addView(segSolar, ui.params(0, ui.dp(Space.TOUCH_MIN), weight = 1f, right = Space.XS))
@@ -64,12 +66,12 @@ class ConvertTab(private val ui: Ui) {
         // Quick-select chips (Selection over Manual Input)
         val quickScroll = HorizontalScrollView(ui.ctx).apply {
             isHorizontalScrollBarEnabled = false
+            isHorizontalFadingEdgeEnabled = true
+            setFadingEdgeLength(ui.dp(24))
         }
         val quickRow = ui.row()
-        quickRow.addView(quickChip("H\u00F4m nay") { applyQuickDate(LocalDate.now()) })
         quickRow.addView(
-            quickChip("Ng\u00E0y mai") { applyQuickDate(LocalDate.now().plusDays(1)) },
-            ui.params(ui.WRAP, ui.WRAP, left = Space.SM)
+            quickChip("Ng\u00E0y mai") { applyQuickDate(LocalDate.now().plusDays(1)) }
         )
         quickRow.addView(
             quickChip("R\u1EB1m t\u1EDBi") { applyQuickDate(nextLunarDay(15)) },
@@ -117,16 +119,31 @@ class ConvertTab(private val ui: Ui) {
     }
 
     private fun quickChip(label: String, onClick: () -> Unit): TextView {
-        val tv = ui.tv(label, Type.CAPTION, Pal.INDIGO, bold = true)
+        val tv = ui.tv(label, Type.CAPTION, Pal.ON_PRIMARY_CONTAINER, bold = true)
         tv.gravity = Gravity.CENTER
         tv.minHeight = ui.dp(Space.TOUCH_MIN)
         tv.setPadding(ui.dp(Space.MD), ui.dp(Space.SM), ui.dp(Space.MD), ui.dp(Space.SM))
-        tv.background = ui.ripple(ui.rect(Pal.INDIGO_L, Radius.SM, Pal.INDIGO_15, 1), Radius.SM)
+        tv.background = ui.ripple(ui.rect(Pal.INDIGO_L, Radius.PILL), Radius.PILL)
         tv.setOnClickListener {
             ui.hapticTick(tv)
             onClick()
         }
         return tv
+    }
+
+    fun setTopHeaderPadding(px: Int) {
+        val p = ui.dp(Space.LG)
+        contentRoot.setPadding(p, px + ui.dp(Space.SM), p, p)
+    }
+
+    fun setOnScrollListener(listener: (Int) -> Unit) {
+        scroll.setOnScrollChangeListener { _, _, scrollY, _, _ -> listener(scrollY) }
+    }
+
+    fun currentScrollY(): Int = scroll.scrollY
+
+    fun jumpToday() {
+        applyQuickDate(LocalDate.now())
     }
 
     private fun labeledField(label: String, edit: EditText): LinearLayout {
@@ -163,17 +180,17 @@ class ConvertTab(private val ui: Ui) {
     private fun updateModeUi() {
         if (!lunarMode) {
             segSolar.setTextColor(Color.WHITE)
-            segSolar.background = ui.rect(Pal.INDIGO, Radius.INNER)
+            segSolar.background = ui.rect(Pal.INDIGO, Radius.PILL)
             segLunar.setTextColor(Pal.SUB)
-            segLunar.background = ui.ripple(null, Radius.INNER)
+            segLunar.background = ui.ripple(null, Radius.PILL)
             leapCb.isChecked = false
             leapCb.isEnabled = false
             leapCb.alpha = 0.42f
         } else {
             segLunar.setTextColor(Color.WHITE)
-            segLunar.background = ui.rect(Pal.INDIGO, Radius.INNER)
+            segLunar.background = ui.rect(Pal.INDIGO, Radius.PILL)
             segSolar.setTextColor(Pal.SUB)
-            segSolar.background = ui.ripple(null, Radius.INNER)
+            segSolar.background = ui.ripple(null, Radius.PILL)
             leapCb.isEnabled = true
             leapCb.alpha = 1f
         }

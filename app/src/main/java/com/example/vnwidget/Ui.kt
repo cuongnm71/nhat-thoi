@@ -35,26 +35,29 @@ import java.text.Normalizer
 import java.util.Locale
 
 object Pal {
-    // 60% Neutral surface base
-    val BG: Int = Color.parseColor("#F8FAFC")
+    // Material 3 Tonal Surface hierarchy (Indigo seed)
+    val BG: Int = Color.parseColor("#F5F7FC")
     val CARD: Int = Color.WHITE
-    val FIELD: Int = Color.parseColor("#F8FAFC")
-    val BORDER: Int = Color.parseColor("#E2E8F0")
+    val SURFACE_LOW: Int = Color.parseColor("#EEF2FA")
+    val SURFACE_CONTAINER: Int = Color.parseColor("#EAEEF8")
+    val FIELD: Int = Color.parseColor("#F1F4FA")
+    val BORDER: Int = Color.parseColor("#DCE3F0")
     val LINE: Int = Color.parseColor("#CBD5E1")
-    val DIVIDER: Int = Color.parseColor("#EEF2F6")
+    val DIVIDER: Int = Color.parseColor("#E6ECF5")
 
-    // 30% Text hierarchy
+    // Text hierarchy
     val DARK: Int = Color.parseColor("#0F172A")
     val BODY: Int = Color.parseColor("#334155")
-    val SUB: Int = Color.parseColor("#64748B")
-    val MUTED: Int = Color.parseColor("#94A3B8")
+    val SUB: Int = Color.parseColor("#5B677C")
+    val MUTED: Int = Color.parseColor("#8D99AE")
 
-    // 10% Brand accent (Indigo)
+    // Brand accent (Indigo M3 tonal roles)
     val INDIGO: Int = Color.parseColor("#4F46E5")
     val INDIGO_D: Int = Color.parseColor("#3730A3")
-    val INDIGO_L: Int = Color.parseColor("#EEF2FF")
+    val INDIGO_L: Int = Color.parseColor("#E0E7FF")
+    val ON_PRIMARY_CONTAINER: Int = Color.parseColor("#1E1B4B")
     val INDIGO_15: Int = Color.parseColor("#264F46E5")
-    val SHADOW_TINT: Int = Color.parseColor("#334F46E5")
+    val SHADOW_TINT: Int = Color.parseColor("#244F46E5")
 
     // Semantic colors
     val GREEN: Int = Color.parseColor("#047857")
@@ -78,18 +81,21 @@ object Space {
     const val TOUCH_MIN: Int = 44
 }
 
-// Unified rounded-rectangle corner system matching primary CTA (12dp):
-// LG = 16dp: Outer cards, dialogs, bottom sheets
-// MD = 12dp: Nested panels, result boxes, info cards
-// SM = 12dp: Primary CTA, buttons, chips, badges, inputs, dropdowns, segmented wraps
+// Material 3 rounded corner system:
+// SHEET = 28dp: Bottom sheets top corners
+// LG = 24dp: Outer cards, dialogs
+// MD = 16dp: Nested panels, result boxes, info cards
+// SM = 12dp: Chips, inputs, dropdowns, segmented wraps
 // INNER = 10dp: Active segment inside 12dp wrap with 2dp inset
 // XS = 8dp: Compact color swatches
+// PILL = 999dp: Primary/Tonal CTA buttons, navigation active indicator
 object Radius {
     const val XS: Int = 8
     const val INNER: Int = 10
     const val SM: Int = 12
-    const val MD: Int = 12
-    const val LG: Int = 16
+    const val MD: Int = 16
+    const val LG: Int = 24
+    const val SHEET: Int = 28
     const val PILL: Int = 999
 }
 
@@ -186,7 +192,7 @@ class UiDropdown(
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
         val sheet = ui.col()
-        sheet.background = ui.rectTop(Color.WHITE, Radius.LG, Pal.BORDER, 1)
+        sheet.background = ui.rectTop(Color.WHITE, Radius.SHEET)
         sheet.setPadding(ui.dp(Space.LG), ui.dp(Space.MD), ui.dp(Space.LG), ui.dp(Space.LG))
 
         // Drag handle
@@ -451,7 +457,7 @@ class Ui(val ctx: Context) {
 
     fun dialogContainer(): LinearLayout {
         val box = col()
-        box.background = rect(Color.WHITE, Radius.LG, Pal.BORDER, 1)
+        box.background = rect(Color.WHITE, Radius.LG)
         val p = dp(Space.LG)
         box.setPadding(p, p, p, p)
         return box
@@ -487,10 +493,23 @@ class Ui(val ctx: Context) {
 
     fun card(parent: LinearLayout): LinearLayout {
         val c = col()
-        c.background = rect(Pal.CARD, Radius.LG, Pal.BORDER, 1)
+        c.background = rect(Pal.CARD, Radius.LG)
         val p = dp(Space.LG)
         c.setPadding(p, p, p, p)
-        applyCardElevation(c, 2)
+        applyCardElevation(c, 1)
+        parent.addView(c, params(MATCH, WRAP, bottom = Space.LG))
+        return c
+    }
+
+    fun tonalCard(
+        parent: LinearLayout,
+        bg: Int = Pal.SURFACE_LOW,
+        radiusDp: Int = Radius.LG
+    ): LinearLayout {
+        val c = col()
+        c.background = rect(bg, radiusDp)
+        val p = dp(Space.LG)
+        c.setPadding(p, p, p, p)
         parent.addView(c, params(MATCH, WRAP, bottom = Space.LG))
         return c
     }
@@ -537,12 +556,12 @@ class Ui(val ctx: Context) {
 
         val isLightBg = Color.luminance(bg) > 0.6f
         val content = if (isLightBg) {
-            rect(bg, Radius.SM, Pal.INDIGO_15, 1)
+            rect(bg, Radius.PILL)
         } else {
-            rect(bg, Radius.SM)
+            rect(bg, Radius.PILL)
         }
         val rippleCol = if (isLightBg) Pal.INDIGO_15 else Color.parseColor("#3DFFFFFF")
-        b.background = ripple(content, Radius.SM, rippleCol)
+        b.background = ripple(content, Radius.PILL, rippleCol)
         b.stateListAnimator = null
         b.setOnClickListener { onClick() }
         return b

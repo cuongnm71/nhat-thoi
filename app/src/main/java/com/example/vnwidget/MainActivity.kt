@@ -33,7 +33,7 @@ class MainActivity : Activity() {
     )
 
     private lateinit var ui: Ui
-    private lateinit var headerWrap: View
+    private lateinit var glassHeader: GlassHeaderView
     private lateinit var home: HomeTab
     private lateinit var weather: WeatherTab
     private lateinit var convert: ConvertTab
@@ -57,10 +57,7 @@ class MainActivity : Activity() {
             root.isForceDarkAllowed = false
         }
 
-        val topWrap = ui.col()
-        topWrap.setBackgroundColor(Pal.BG)
-        headerWrap = topWrap
-        root.addView(topWrap, ui.params(ui.MATCH, ui.WRAP))
+        glassHeader = GlassHeaderView(ui)
 
         convert = ConvertTab(ui)
         home = HomeTab(
@@ -72,17 +69,27 @@ class MainActivity : Activity() {
             onOpenProfile = {
                 select(3)
                 feng.openOwnerProfile()
+            },
+            onMonthChanged = {
+                if (currentTab == 0) updateHeaderForTab(0)
             }
         )
         tools = ToolsTab(
             ui,
-            askPerms = { perms, then -> askPermissions(perms, then) }
+            askPerms = { perms, then -> askPermissions(perms, then) },
+            onPreviewKindChanged = {
+                if (currentTab == 4) updateHeaderForTab(4)
+            }
         )
         weather = WeatherTab(
             ui,
             askPerms = { perms, then -> askPermissions(perms, then) },
             onLocationChanged = {
                 tools.reloadLocation()
+                if (currentTab == TAB_WEATHER) updateHeaderForTab(TAB_WEATHER)
+            },
+            onHeaderChanged = {
+                if (currentTab == TAB_WEATHER) updateHeaderForTab(TAB_WEATHER)
             }
         )
         feng = FengTab(
@@ -96,6 +103,7 @@ class MainActivity : Activity() {
             onOwnerChanged = {
                 home.refreshProfile()
                 convert.refreshOwnerYear()
+                if (currentTab == 3) updateHeaderForTab(3)
             },
             onInspectDate = { date ->
                 convert.lookupSolar(date)
@@ -105,22 +113,37 @@ class MainActivity : Activity() {
         )
 
         tabViews = listOf(home.view(), weather.view(), convert.view(), feng.view(), tools.view())
+        glassHeader.onSurfaceColorChanged = { col ->
+            if (Build.VERSION.SDK_INT < 35) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = col
+            }
+        }
+        root.addView(glassHeader, ui.params(ui.MATCH, ui.WRAP))
+
         val content = FrameLayout(this)
         for (v in tabViews) {
             content.addView(v, FrameLayout.LayoutParams(ui.MATCH, ui.MATCH))
         }
         root.addView(content, ui.params(ui.MATCH, 0, weight = 1f))
 
-        val navWrap = ui.col()
-        navWrap.setBackgroundColor(Color.WHITE)
-        ui.applyCardElevation(navWrap, 4)
+        home.setTopHeaderPadding(0)
+        weather.setTopHeaderPadding(0)
+        convert.setTopHeaderPadding(0)
+        feng.setTopHeaderPadding(0)
+        tools.setTopHeaderPadding(0)
 
-        val navDivider = View(this)
-        navDivider.setBackgroundColor(Pal.BORDER)
-        navWrap.addView(navDivider, ui.params(ui.MATCH, ui.dp(1)))
+        home.setOnScrollListener { y -> if (currentTab == 0) glassHeader.onScrollChanged(y) }
+        weather.setOnScrollListener { y -> if (currentTab == 1) glassHeader.onScrollChanged(y) }
+        convert.setOnScrollListener { y -> if (currentTab == 2) glassHeader.onScrollChanged(y) }
+        feng.setOnScrollListener { y -> if (currentTab == 3) glassHeader.onScrollChanged(y) }
+        tools.setOnScrollListener { y -> if (currentTab == 4) glassHeader.onScrollChanged(y) }
+
+        val navWrap = ui.col()
+        navWrap.setBackgroundColor(Pal.SURFACE_CONTAINER)
 
         val nav = ui.row()
-        nav.setPadding(ui.dp(Space.SM), ui.dp(Space.XS), ui.dp(Space.SM), ui.dp(Space.XS))
+        nav.setPadding(ui.dp(Space.SM), ui.dp(6), ui.dp(Space.SM), ui.dp(6))
 
         val tabs = listOf(
             Pair(R.drawable.ic_nav_calendar, "Trang ch\u1EE7"),
@@ -132,21 +155,21 @@ class MainActivity : Activity() {
         for (i in tabs.indices) {
             val itemCol = ui.col()
             itemCol.gravity = Gravity.CENTER
-            itemCol.minimumHeight = ui.dp(48)
+            itemCol.minimumHeight = ui.dp(56)
             itemCol.setPadding(ui.dp(1), ui.dp(2), ui.dp(1), ui.dp(2))
-            itemCol.background = ui.ripple(null, Radius.SM)
+            itemCol.background = ui.ripple(null, Radius.MD)
 
             val pill = FrameLayout(this)
-            val icon = ui.iconView(tabs[i].first, 18, Pal.SUB)
-            pill.addView(icon, FrameLayout.LayoutParams(ui.dp(18), ui.dp(18), Gravity.CENTER))
-            itemCol.addView(pill, ui.params(ui.dp(42), ui.dp(26)))
+            val icon = ui.iconView(tabs[i].first, 20, Pal.SUB)
+            pill.addView(icon, FrameLayout.LayoutParams(ui.dp(20), ui.dp(20), Gravity.CENTER))
+            itemCol.addView(pill, ui.params(ui.dp(54), ui.dp(30)))
 
             val lbl = ui.tv(tabs[i].second, 10.5f, Pal.SUB, center = true).apply {
                 includeFontPadding = false
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             }
-            itemCol.addView(lbl, ui.params(ui.WRAP, ui.WRAP, top = 2))
+            itemCol.addView(lbl, ui.params(ui.WRAP, ui.WRAP, top = 4))
 
             itemCol.setOnClickListener {
                 if (currentTab != i) {
@@ -173,7 +196,7 @@ class MainActivity : Activity() {
                 @Suppress("DEPRECATION")
                 bottomInset = ins.systemWindowInsetBottom
             }
-            headerWrap.setPadding(0, topInset, 0, 0)
+            glassHeader.setTopInset(topInset)
             navWrap.setPadding(0, 0, 0, bottomInset)
             ins
         }
@@ -237,7 +260,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             window.statusBarColor = Pal.BG
             @Suppress("DEPRECATION")
-            window.navigationBarColor = Color.WHITE
+            window.navigationBarColor = Pal.SURFACE_CONTAINER
         }
         if (Build.VERSION.SDK_INT >= 30) {
             window.decorView.post {
@@ -281,24 +304,78 @@ class MainActivity : Activity() {
             val navItem = navItems[i]
             val active = i == idx
             if (active) {
-                navItem.pill.background = ui.rect(Pal.INDIGO_L, Radius.SM)
-                navItem.icon.setColorFilter(Pal.INDIGO, PorterDuff.Mode.SRC_IN)
-                navItem.label.setTextColor(Pal.INDIGO)
+                navItem.pill.background = ui.rect(Pal.INDIGO_L, Radius.PILL)
+                if (animate) {
+                    navItem.pill.scaleX = 0.72f
+                    navItem.pill.animate().scaleX(1f).setDuration(160L).start()
+                }
+                navItem.icon.setColorFilter(Pal.ON_PRIMARY_CONTAINER, PorterDuff.Mode.SRC_IN)
+                navItem.label.setTextColor(Pal.ON_PRIMARY_CONTAINER)
                 navItem.label.setTypeface(null, Typeface.BOLD)
             } else {
+                navItem.pill.animate().cancel()
+                navItem.pill.scaleX = 1f
                 navItem.pill.background = null
                 navItem.icon.setColorFilter(Pal.SUB, PorterDuff.Mode.SRC_IN)
                 navItem.label.setTextColor(Pal.SUB)
                 navItem.label.setTypeface(null, Typeface.NORMAL)
             }
         }
-        val topBarColor = if (idx == 3) Color.WHITE else Pal.BG
-        headerWrap.setBackgroundColor(topBarColor)
+        updateHeaderForTab(idx)
+        val scrollY = when (idx) {
+            0 -> home.currentScrollY()
+            1 -> weather.currentScrollY()
+            2 -> convert.currentScrollY()
+            3 -> feng.currentScrollY()
+            else -> tools.currentScrollY()
+        }
+        glassHeader.onScrollChanged(scrollY)
         if (Build.VERSION.SDK_INT < 35) {
             @Suppress("DEPRECATION")
-            window.statusBarColor = topBarColor
+            window.statusBarColor = glassHeader.currentSurfaceColor()
         }
         updateBackCallback()
+    }
+
+    private fun updateHeaderForTab(idx: Int) {
+        when (idx) {
+            0 -> {
+                glassHeader.setSubBar(null)
+                glassHeader.setHeader("Nh\u1EADt Th\u1EDDi")
+                glassHeader.setAction("H\u00F4m nay") {
+                    home.goToday()
+                }
+            }
+            1 -> {
+                glassHeader.setSubBar(null)
+                glassHeader.setHeader(weather.headerTitle(), weather.headerSubtitle()) {
+                    weather.openLocationPicker()
+                }
+                val actionLabel = if (weather.isLoading()) "\u0110ang t\u1EA3i\u2026" else "L\u00E0m m\u1EDBi"
+                glassHeader.setAction(actionLabel) {
+                    if (!weather.isLoading()) weather.refreshNow()
+                }
+            }
+            2 -> {
+                glassHeader.setSubBar(null)
+                glassHeader.setHeader("\u0110\u1ED5i ng\u00E0y")
+                glassHeader.setAction("H\u00F4m nay") {
+                    convert.jumpToday()
+                }
+            }
+            3 -> {
+                glassHeader.setHeader("Phong th\u1EE7y", feng.headerSubtitle())
+                glassHeader.setAction(null)
+                glassHeader.setSubBar(feng.subChipBar())
+            }
+            else -> {
+                glassHeader.setSubBar(null)
+                glassHeader.setHeader("Widget Studio")
+                glassHeader.setAction("+ Th\u00EAm ${tools.currentPreviewKind()}", filled = true) {
+                    tools.pinCurrentWidget()
+                }
+            }
+        }
     }
 
     override fun onResume() {
