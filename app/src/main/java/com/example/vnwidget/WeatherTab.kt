@@ -13,7 +13,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.graphics.drawable.GradientDrawable
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -48,6 +50,8 @@ class WeatherTab(
 
     private val dailyChart = DailyForecastChartView(ctx)
     private val hourlyChart = HourlyForecastChartView(ctx)
+    private lateinit var dailyHintTv: TextView
+    private lateinit var hourlyHintTv: TextView
     private val dailyPills = ArrayList<TextView>()
     private val hourlyPills = ArrayList<TextView>()
     private var dailyMode: ForecastMode = ForecastMode.CONDITIONS
@@ -70,6 +74,7 @@ class WeatherTab(
         init {
             isHorizontalScrollBarEnabled = false
             overScrollMode = OVER_SCROLL_NEVER
+            isHorizontalFadingEdgeEnabled = false
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -194,31 +199,47 @@ class WeatherTab(
 
         root.addView(heroWrap, ui.params(ui.MATCH, ui.WRAP, bottom = Space.SM))
 
-        // Card 1: Daily forecast
-        val dailyCard = ui.card(root)
-        dailyCard.addView(
+        // Card 1: Daily forecast (full-bleed horizontal chart)
+        val dailyCard = fullBleedCard(root)
+        val dailyHeaderWrap = ui.col().apply {
+            setPadding(ui.dp(Space.LG), 0, ui.dp(Space.LG), 0)
+        }
+        val dailyTitleRow = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
+        dailyTitleRow.addView(
             ui.tv("D\u1EF1 b\u00E1o theo ng\u00E0y", Type.TITLE, Pal.DARK, bold = true),
-            ui.params(ui.MATCH, ui.WRAP, bottom = Space.SM)
+            ui.params(0, ui.WRAP, weight = 1f, right = Space.SM)
         )
-        dailyCard.addView(
+        dailyHintTv = ui.tv("", Type.CAPTION, Pal.MUTED)
+        dailyTitleRow.addView(dailyHintTv, ui.params(ui.WRAP, ui.WRAP))
+        dailyHeaderWrap.addView(dailyTitleRow, ui.params(ui.MATCH, ui.WRAP, bottom = Space.SM))
+        dailyHeaderWrap.addView(
             buildModePills(dailyPills) { mode ->
                 dailyMode = mode
                 updatePillStates(dailyPills, mode)
+                updateForecastHints(currentSnapshot)
                 currentSnapshot?.let { dailyChart.setData(it.daily, dailyMode) }
             },
             ui.params(ui.MATCH, ui.WRAP, bottom = Space.MD)
         )
+        dailyCard.addView(dailyHeaderWrap, ui.params(ui.MATCH, ui.WRAP))
         val dailyScroll = ChartHScroll(ctx, ui.dp(10).toFloat())
         dailyScroll.addView(dailyChart)
-        dailyCard.addView(dailyScroll, ui.params(ui.MATCH, ui.WRAP))
+        dailyCard.addView(wrapWithEdgeFade(dailyScroll, dailyChart), ui.params(ui.MATCH, ui.WRAP))
 
-        // Card 2: Hourly forecast
-        val hourlyCard = ui.card(root)
-        hourlyCard.addView(
+        // Card 2: Hourly forecast (full-bleed horizontal chart)
+        val hourlyCard = fullBleedCard(root)
+        val hourlyHeaderWrap = ui.col().apply {
+            setPadding(ui.dp(Space.LG), 0, ui.dp(Space.LG), 0)
+        }
+        val hourlyTitleRow = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
+        hourlyTitleRow.addView(
             ui.tv("D\u1EF1 b\u00E1o theo gi\u1EDD", Type.TITLE, Pal.DARK, bold = true),
-            ui.params(ui.MATCH, ui.WRAP, bottom = Space.SM)
+            ui.params(0, ui.WRAP, weight = 1f, right = Space.SM)
         )
-        hourlyCard.addView(
+        hourlyHintTv = ui.tv("", Type.CAPTION, Pal.MUTED)
+        hourlyTitleRow.addView(hourlyHintTv, ui.params(ui.WRAP, ui.WRAP))
+        hourlyHeaderWrap.addView(hourlyTitleRow, ui.params(ui.MATCH, ui.WRAP, bottom = Space.SM))
+        hourlyHeaderWrap.addView(
             buildModePills(hourlyPills) { mode ->
                 hourlyMode = mode
                 updatePillStates(hourlyPills, mode)
@@ -226,9 +247,10 @@ class WeatherTab(
             },
             ui.params(ui.MATCH, ui.WRAP, bottom = Space.MD)
         )
+        hourlyCard.addView(hourlyHeaderWrap, ui.params(ui.MATCH, ui.WRAP))
         val hourlyScroll = ChartHScroll(ctx, ui.dp(10).toFloat())
         hourlyScroll.addView(hourlyChart)
-        hourlyCard.addView(hourlyScroll, ui.params(ui.MATCH, ui.WRAP))
+        hourlyCard.addView(wrapWithEdgeFade(hourlyScroll, hourlyChart), ui.params(ui.MATCH, ui.WRAP))
 
         // 3x2 Detail Metric Grid (6 cards)
         aqiCard.setOnClickListener { showAqiDetailDialog() }
@@ -247,6 +269,69 @@ class WeatherTab(
         root.addView(footer, ui.params(ui.MATCH, ui.WRAP, bottom = Space.SM))
 
         scroll.addView(root)
+    }
+
+    private fun fullBleedCard(parent: LinearLayout): LinearLayout {
+        val c = ui.col()
+        c.background = ui.rect(Pal.CARD, Radius.LG)
+        val pv = ui.dp(Space.LG)
+        c.setPadding(0, pv, 0, pv)
+        ui.applyCardElevation(c, 1)
+        parent.addView(c, ui.params(ui.MATCH, ui.WRAP, bottom = Space.LG))
+        return c
+    }
+
+    private fun wrapWithEdgeFade(scroll: HorizontalScrollView, chart: View): FrameLayout {
+        val container = FrameLayout(ctx)
+        container.addView(
+            scroll,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        val fadeView = View(ctx).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.TRANSPARENT, Pal.CARD)
+            )
+            isClickable = false
+            isFocusable = false
+            visibility = View.GONE
+        }
+        val fadeLp = FrameLayout.LayoutParams(
+            ui.dp(20),
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.END
+        )
+        container.addView(fadeView, fadeLp)
+
+        fun updateFade() {
+            val canRight = scroll.width > 0 && chart.width - scroll.width - scroll.scrollX > ui.dp(2)
+            val target = if (canRight) View.VISIBLE else View.GONE
+            if (fadeView.visibility != target) fadeView.visibility = target
+        }
+
+        scroll.setOnScrollChangeListener { _, _, _, _, _ -> updateFade() }
+        chart.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateFade() }
+        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateFade() }
+        return container
+    }
+
+    private fun updateForecastHints(snap: WeatherSnapshot?) {
+        if (!::dailyHintTv.isInitialized || !::hourlyHintTv.isInitialized) return
+        if (snap == null) {
+            dailyHintTv.text = ""
+            hourlyHintTv.text = ""
+            return
+        }
+        dailyHintTv.text = if (dailyMode == ForecastMode.AIR) {
+            val aqiDays = snap.daily.count { it.aqiMax != null }
+            if (aqiDays > 0) "$aqiDays ng\u00E0y AQI \u203A" else "${snap.daily.size} ng\u00E0y \u203A"
+        } else {
+            "${snap.daily.size} ng\u00E0y \u203A"
+        }
+        hourlyHintTv.text = "${snap.hourly.size} gi\u1EDD \u203A"
     }
 
     private fun metricRow(left: View, right: View): LinearLayout {
@@ -294,7 +379,7 @@ class WeatherTab(
         }
         for (i in pills.indices) {
             val tv = pills[i]
-            tv.minimumHeight = ui.dp(40)
+            tv.minimumHeight = ui.dp(48)
             if (i == activeIdx) {
                 tv.background = ui.rect(Pal.INDIGO, Radius.PILL)
                 tv.setTextColor(Color.WHITE)
@@ -332,6 +417,7 @@ class WeatherTab(
         val lo = snap.dayMin?.roundToInt()?.toString() ?: "--"
         heroRangeTv.text = "\u0110\u00EAm: $lo\u00B0 \u2022 Ng\u00E0y: $hi\u00B0"
 
+        updateForecastHints(snap)
         dailyChart.setData(snap.daily, dailyMode)
         hourlyChart.setData(snap.hourly, hourlyMode)
 

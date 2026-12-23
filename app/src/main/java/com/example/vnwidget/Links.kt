@@ -26,20 +26,6 @@ object Links {
         "com.asus.deskclock"
     )
 
-    private val WEATHER_PKGS = listOf(
-        "com.sec.android.daemonapp",
-        "com.miui.weather2",
-        "com.coloros.weather2",
-        "com.oplus.weather",
-        "com.vivo.weather",
-        "com.huawei.android.totemweather",
-        "com.hihonor.android.totemweather",
-        "com.oneplus.weather",
-        "net.oneplus.weather",
-        "com.google.android.apps.weather",
-        "com.asus.weather"
-    )
-
     private val CAL_PKGS = listOf(
         "com.samsung.android.calendar",
         "com.google.android.calendar",
@@ -115,17 +101,14 @@ object Links {
             return firstInstalled(pm, CAL_PKGS)
                 ?: byLabel(c, listOf("calendar", "l\u1ECBch"))
         }
-        val i = Intent(Intent.ACTION_MAIN)
-            .addCategory("android.intent.category.APP_WEATHER")
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (ok(pm, i)) return i
-        val found = firstInstalled(pm, WEATHER_PKGS)
-            ?: byLabel(c, listOf("weather", "th\u1EDDi ti\u1EBFt"))
-        if (found != null) return found
-        return Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("https://www.google.com/search?q=th%E1%BB%9Di+ti%E1%BA%BFt")
-        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return Intent(c, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_OPEN_WEATHER)
+            .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_WEATHER)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            )
     }
 
     fun pending(c: Context, kind: String, reqCode: Int): PendingIntent? {
@@ -156,7 +139,7 @@ object Links {
     }
 
     fun pendingWeather(c: Context, reqCode: Int = 2): PendingIntent {
-        val i = Intent(c, MainActivity::class.java)
+        val i = intentFor(c, WEATHER) ?: Intent(c, MainActivity::class.java)
             .setAction(MainActivity.ACTION_OPEN_WEATHER)
             .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_WEATHER)
             .addFlags(

@@ -212,6 +212,7 @@ class MainActivity : Activity() {
         val initialTab = intent?.getIntExtra(EXTRA_TAB, TAB_HOME)
             ?.takeIf { it in tabViews.indices } ?: TAB_HOME
         select(initialTab, animate = false)
+        Thread { Renderer.updateSystemPreviews(applicationContext) }.start()
         AppUpdater.checkOnLaunch(this, ui)
     }
 

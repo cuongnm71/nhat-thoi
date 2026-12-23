@@ -16,6 +16,7 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.os.Build
 import android.util.SizeF
 import android.util.TypedValue
@@ -196,12 +197,41 @@ object Renderer {
     fun kindFor(p: SharedPreferences, minW: Int, maxH: Int, fallback: String): String {
         if (minW <= 0 || maxH <= 0) return fallback
         val showWeek = p.getBoolean("show_week", true)
-        val h4x2 = if (showWeek) 140 else 115
+        val h4x2 = if (showWeek) 135 else 115
         return when {
             minW < 200 -> "2x1"
             maxH >= h4x2 -> "4x2"
             else -> "4x1"
         }
+    }
+
+    private fun lineHeightDp(
+        dpSize: Float,
+        bold: Boolean,
+        dens: Float,
+        emojiBufferDp: Float = 0f
+    ): Float {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            textSize = dpSize.coerceAtLeast(7f) * dens
+        }
+        val fm = paint.fontMetrics
+        val realDp = (fm.descent - fm.ascent) / dens
+        return max(realDp, dpSize * 1.15f) + emojiBufferDp
+    }
+
+    private fun measureTextDp(
+        text: String,
+        dpSize: Float,
+        bold: Boolean,
+        dens: Float
+    ): Float {
+        if (text.isEmpty()) return 0f
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            textSize = dpSize.coerceAtLeast(7f) * dens
+        }
+        return paint.measureText(text) / dens
     }
 
     fun hexColor(s: String?, def: Int): Int {
@@ -592,19 +622,35 @@ object Renderer {
             val ids = mgr.getAppWidgetIds(ComponentName(c, t.cls))
             for (wid in ids) {
                 val opts = mgr.getAppWidgetOptions(wid)
-                var minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-                var maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
-                if ((minW <= 0 || maxH <= 0) && Build.VERSION.SDK_INT >= 31) {
-                    @Suppress("DEPRECATION")
-                    val sizes = opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
-                    val portrait = sizes?.maxByOrNull { it.height }
-                    if (portrait != null) {
-                        if (minW <= 0) minW = portrait.width.toInt()
-                        if (maxH <= 0) maxH = portrait.height.toInt()
+                val validSizes: List<SizeF> = if (Build.VERSION.SDK_INT >= 31) {
+                    val raw = if (Build.VERSION.SDK_INT >= 33) {
+                        opts.getParcelableArrayList(
+                            AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                            SizeF::class.java
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
                     }
+                    raw?.filter { it.width > 0f && it.height > 0f }?.distinct().orEmpty()
+                } else {
+                    emptyList()
                 }
-                val kind = kindFor(p, minW, maxH, t.kind)
-                mgr.updateAppWidget(wid, build(c, layoutFor(kind), kind, minW, maxH))
+
+                if (Build.VERSION.SDK_INT >= 31 && validSizes.isNotEmpty()) {
+                    val mapped = validSizes.associateWith { sz ->
+                        val w = sz.width.toInt()
+                        val h = sz.height.toInt()
+                        val kind = kindFor(p, w, h, t.kind)
+                        build(c, layoutFor(kind), kind, w, h)
+                    }
+                    mgr.updateAppWidget(wid, RemoteViews(mapped))
+                } else {
+                    val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+                    val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+                    val kind = kindFor(p, minW, maxH, t.kind)
+                    mgr.updateAppWidget(wid, build(c, layoutFor(kind), kind, minW, maxH))
+                }
             }
         }
         updateSystemPreviews(c)
@@ -978,29 +1024,42 @@ object Renderer {
         var weekLineGap = 0f
 
         val weekTextDp = 9.0f
-        val weekIconBaseDp = 26.0f
-        val maxCellIconDp = (((effW - padH * 2 - 6).coerceAtLeast(154) / 7f) - 4f).coerceIn(20f, 32f)
+        val weekIconBaseDp = 25.0f
+        val maxCellIconDp = (((effW - padH * 2 - 6).coerceAtLeast(154) / 7f) - 4f).coerceIn(18f, 30f)
         fun weekIconSize(scaleFactor: Float): Float =
-            (weekIconBaseDp * scaleFactor).coerceIn(20f, maxCellIconDp)
+            (weekIconBaseDp * scaleFactor).coerceIn(18f, maxCellIconDp)
 
         if (isTall) {
-            fun estimateHeight(extraLines: Int, vertPad: Float): Float {
-                val clockH = st.clockSp * clockMul * 1.06f
-                val dateH = st.dateSp * dateMul * 1.24f + 2f
-                val lunarH = if (opts.showLunar) (11f * sc * 1.24f + 7f) else 0f
+            fun estimateHeight(extraLines: Int, vertPad: Float, scaleGuess: Float): Float {
+                val gSc = sc * scaleGuess
+                val clockH = lineHeightDp(st.clockSp * clockMul * scaleGuess, true, dens)
+                val dateH = lineHeightDp(st.dateSp * dateMul * scaleGuess, true, dens) + 2f
+                val lunarH = if (opts.showLunar) {
+                    lineHeightDp(11f * gSc, true, dens) + 7f
+                } else {
+                    0f
+                }
                 val leftH = clockH + dateH + lunarH
 
-                val tempH = max(st.tempSp * tempMul, 30f * sc) * 1.12f
-                val descH = 11.5f * sc * 1.24f + 1f
-                val locH = 10.5f * sc * 1.24f + 1f
-                val extraH = if (extraLines > 0) (9.5f * sc * 1.24f * extraLines + 2f) else 0f
+                val tempH = max(lineHeightDp(st.tempSp * tempMul * scaleGuess, true, dens), 30f * gSc)
+                val descH = lineHeightDp(11.5f * gSc, true, dens, 2.5f) + 1f
+                val locH = lineHeightDp(10.5f * gSc, false, dens, 2.5f) + 1f
+                val extraH = if (extraLines > 0) {
+                    lineHeightDp(9.5f * gSc, false, dens, 2.5f) * extraLines + 1f
+                } else {
+                    0f
+                }
                 val rightH = tempH + descH + locH + extraH
 
                 val weekH = if (opts.showWeek) {
+                    val wRowH = lineHeightDp(weekTextDp * gSc, true, dens, 0.5f)
+                    val dRowH = lineHeightDp(weekTextDp * gSc, true, dens, 0.5f)
+                    val tRowH = lineHeightDp(weekTextDp * gSc, true, dens, 0.5f)
                     if (hasWeekWeather) {
-                        10f + (weekTextDp * 1.22f + weekTextDp * 1.20f + weekTextDp * 1.22f) * sc + weekIconSize(sc)
+                        // baseMidGap(3) + weekRowPad(2*2) + cellPad(2*2) + dateTopGap(1) = 12dp
+                        12f + wRowH + dRowH + tRowH + weekIconSize(gSc)
                     } else {
-                        10f + (weekTextDp * 1.22f + weekTextDp * 1.20f) * sc
+                        12f + wRowH + dRowH
                     }
                 } else {
                     0f
@@ -1014,72 +1073,87 @@ object Renderer {
                 0
             }
 
-            val usableH = (effH - 8).coerceAtLeast(108).toFloat()
-            var estH = estimateHeight(extraLines, padV)
+            val safetyMargin = when {
+                effH <= 160 -> 12f
+                effH <= 205 -> 10f
+                else -> 8f
+            }
+            val usableH = (effH - safetyMargin).coerceAtLeast(108f)
+            var estH = estimateHeight(extraLines, padV, 1.0f)
 
-            if (opts.showWeek && extraLines == 2 && usableH / estH < 0.84f) {
+            if (opts.showWeek && extraLines == 2 && usableH / estH < 0.96f) {
                 extraText = when {
                     humShort.isNotEmpty() && aqiBrief.isNotEmpty() -> "$humShort \u2022 $aqiBrief"
                     aqiBrief.isNotEmpty() -> aqiBrief
                     else -> extraLine1
                 }
                 extraLines = if (extraText.isNotEmpty()) 1 else 0
-                estH = estimateHeight(extraLines, 6f)
+                estH = estimateHeight(extraLines, 5.5f, 1.0f)
             }
 
             fitScale = when {
                 estH > usableH -> (usableH / estH).coerceIn(0.68f, 1.0f)
-                effH >= 205 -> (usableH / max(estH, 185f)).coerceIn(1.0f, 1.15f)
+                effH >= 205 -> (usableH / max(estH, 185f)).coerceIn(1.0f, 1.12f)
                 else -> 1.0f
             }
 
-            // Distribute spare vertical space evenly across padding, mid gap, and week cells
+            // Re-verify using real measured font heights so OEM fonts/emojis never clip the bottom row
+            val finalEst = estimateHeight(extraLines, if (fitScale < 0.9f) 4.5f else 5.5f, fitScale)
+            if (finalEst > usableH && fitScale > 0.68f) {
+                fitScale = (fitScale * (usableH / finalEst)).coerceIn(0.68f, 1.0f)
+            }
+
+            // Distribute spare vertical space conservatively across padding, mid gap, and week cells
             val finalSc = sc * fitScale
-            val clockH = st.clockSp * clockMul * fitScale * 1.05f
-            val dateH = st.dateSp * dateMul * fitScale * 1.16f + 2f
-            val lunarH = if (opts.showLunar) (11f * finalSc * 1.18f + 7f) else 0f
+            val clockH = lineHeightDp(st.clockSp * clockMul * fitScale, true, dens)
+            val dateH = lineHeightDp(st.dateSp * dateMul * fitScale, true, dens) + 2f
+            val lunarH = if (opts.showLunar) (lineHeightDp(11f * finalSc, true, dens) + 7f) else 0f
             val leftH = clockH + dateH + lunarH
 
-            val tempH = max(st.tempSp * tempMul * fitScale, 30f * finalSc) * 1.08f
-            val descH = 11.5f * finalSc * 1.18f + 1f
-            val locH = 10.5f * finalSc * 1.18f + 1f
-            val extraH = if (extraLines > 0) (9.5f * finalSc * 1.18f * extraLines + 1f) else 0f
+            val tempH = max(lineHeightDp(st.tempSp * tempMul * fitScale, true, dens), 30f * finalSc)
+            val descH = lineHeightDp(11.5f * finalSc, true, dens, 2.5f) + 1f
+            val locH = lineHeightDp(10.5f * finalSc, false, dens, 2.5f) + 1f
+            val extraH = if (extraLines > 0) (lineHeightDp(9.5f * finalSc, false, dens, 2.5f) * extraLines + 1f) else 0f
             val rightH = tempH + descH + locH + extraH
 
             val basePadV = when {
-                fitScale < 0.86f -> 5f
-                fitScale < 0.95f -> 6f
-                else -> 7f
+                fitScale < 0.86f -> 4.5f
+                fitScale < 0.95f -> 5.5f
+                else -> 6.5f
             }
-            val baseMidGap = if (opts.showWeek) (if (fitScale < 0.88f) 3f else 4f) else 0f
-            val baseWeekRowPadV = if (opts.showWeek) (if (fitScale < 0.88f) 2f else 3f) else 0f
+            val baseMidGap = if (opts.showWeek) (if (fitScale < 0.88f) 2.5f else 3.5f) else 0f
+            val baseWeekRowPadV = if (opts.showWeek) 2f else 0f
             val baseCellPadV = if (opts.showWeek) 2f else 0f
+            val baseDateTopGap = if (opts.showWeek) 1f else 0f
             val baseWeekTextH = if (opts.showWeek) {
+                val wRowH = lineHeightDp(weekTextDp * finalSc, true, dens, 0.5f)
+                val dRowH = lineHeightDp(weekTextDp * finalSc, true, dens, 0.5f)
+                val tRowH = lineHeightDp(weekTextDp * finalSc, true, dens, 0.5f)
                 if (hasWeekWeather) {
-                    (weekTextDp * 1.16f + weekTextDp * 1.15f + weekTextDp * 1.16f) * finalSc + weekIconSize(finalSc)
+                    wRowH + dRowH + tRowH + weekIconSize(finalSc) + baseDateTopGap
                 } else {
-                    (weekTextDp * 1.16f + weekTextDp * 1.15f) * finalSc
+                    wRowH + dRowH + baseDateTopGap
                 }
             } else {
                 0f
             }
             val baseTotalH = basePadV * 2f + max(leftH, rightH) + baseMidGap +
                 (if (opts.showWeek) (baseWeekTextH + baseWeekRowPadV * 2f + baseCellPadV * 2f) else 0f)
-            val availSpare = (effH - 4f - baseTotalH).coerceAtLeast(0f)
+            val availSpare = (usableH - baseTotalH).coerceAtLeast(0f)
 
             val midGap: Float
             if (opts.showWeek) {
-                padV = (basePadV + availSpare * 0.12f).coerceIn(basePadV, 14f)
-                midGap = (baseMidGap + availSpare * 0.14f).coerceIn(baseMidGap, 11f)
-                weekPadV = (baseWeekRowPadV + availSpare * 0.08f).coerceIn(baseWeekRowPadV, 7f)
-                weekCellPadV = (baseCellPadV + availSpare * 0.10f).coerceIn(baseCellPadV, 6.5f)
-                val lineFactor = if (hasWeekWeather) 0.05f else 0.08f
-                val lineCap = if (hasWeekWeather) 2.5f else 3.5f
+                padV = (basePadV + availSpare * 0.08f).coerceIn(basePadV, 11f)
+                midGap = (baseMidGap + availSpare * 0.10f).coerceIn(baseMidGap, 8f)
+                weekPadV = (baseWeekRowPadV + availSpare * 0.06f).coerceIn(baseWeekRowPadV, 5.5f)
+                weekCellPadV = (baseCellPadV + availSpare * 0.07f).coerceIn(baseCellPadV, 5f)
+                val lineFactor = if (hasWeekWeather) 0.03f else 0.06f
+                val lineCap = if (hasWeekWeather) 1.5f else 2.5f
                 weekLineGap = (availSpare * lineFactor).coerceIn(0f, lineCap)
             } else {
-                padV = (basePadV + availSpare * 0.20f).coerceIn(basePadV, 14f)
+                padV = (basePadV + availSpare * 0.16f).coerceIn(basePadV, 12f)
                 midGap = 0f
-                weekPadV = 3f
+                weekPadV = 2f
                 weekCellPadV = 2f
                 weekLineGap = 0f
             }
@@ -1088,11 +1162,24 @@ object Renderer {
             rv.setViewPadding(R.id.week_area, 0, dpPxF(midGap), 0, 0)
             rv.setViewPadding(R.id.week_row, dpPx(3), dpPxF(weekPadV), dpPx(3), dpPxF(weekPadV))
         } else {
-            val usableH = (effH - 6).coerceAtLeast(52).toFloat()
-            val estH = max(st.clockSp * clockMul * 1.15f, 56f * sc) + 12f
+            val usableH = (effH - 6).coerceAtLeast(48).toFloat()
+            val estH = max(lineHeightDp(st.clockSp * clockMul, true, dens), 52f * sc) + 10f
             if (estH > usableH) {
-                fitScale = (usableH / estH).coerceIn(0.72f, 1.0f)
+                fitScale = (usableH / estH).coerceIn(0.68f, 1.0f)
             }
+            val compactPadH = if (kind == "2x1") {
+                if (effW < 150) 8 else 10
+            } else {
+                if (effW < 300) 10 else 14
+            }
+            val compactPadV = if (effH < 64) 4 else 6
+            rv.setViewPadding(
+                R.id.widget_content,
+                dpPx(compactPadH),
+                dpPx(compactPadV),
+                dpPx(compactPadH),
+                dpPx(compactPadV)
+            )
         }
 
         val effSc = sc * fitScale
@@ -1166,21 +1253,23 @@ object Renderer {
             val shortDowDate = "${DOW_SHORT[dow]}, $day Thg $month"
             val compactDate = "${DOW_SHORT[dow]}, $day/$month"
             val leftAvailW = if (isTall) {
-                val descW = wDescTxt.length * (11.5f * effSc) * 0.54f
-                val locW = wLocTxt.length * (10.5f * effSc) * 0.54f
-                val extraW = extraText.split("\n").maxOfOrNull { it.length }?.let {
-                    it * (9.5f * effSc) * 0.54f
+                val descW = measureTextDp(wDescTxt, 11.5f * effSc, true, dens)
+                val locW = measureTextDp(wLocTxt, 10.5f * effSc, false, dens)
+                val extraW = extraText.split("\n").maxOfOrNull {
+                    measureTextDp(it, 9.5f * effSc, false, dens)
                 } ?: 0f
-                val tempRowW = (st.tempSp * tempMul * fitScale) * 2.4f + 30f * effSc
+                val tempRowW = measureTextDp(wTempTxt, st.tempSp * tempMul * fitScale, true, dens) + 34f * effSc
                 val rightEstW = max(max(descW, locW), max(extraW, tempRowW))
                 (effW - padH * 2 - 8 - rightEstW).coerceAtLeast(92f)
             } else {
-                val clockW = st.clockSp * clockMul * fitScale * 3.1f
-                val weatherW = st.tempSp * tempMul * fitScale * 2.2f + 24f * fitScale
-                (effW - 40 - clockW - weatherW).coerceAtLeast(80f)
+                val clockW = measureTextDp("88:88", st.clockSp * clockMul * fitScale, true, dens)
+                val weatherW = measureTextDp(wTempTxt.ifEmpty { "22\u00B0" }, st.tempSp * tempMul * fitScale, true, dens) + 28f * fitScale
+                val hPad = if (effW < 300) 20 else 28
+                (effW - hPad - 12 - clockW - weatherW).coerceAtLeast(80f)
             }
 
-            fun estDateW(txt: String, dpSize: Float): Float = txt.length * dpSize * 0.57f
+            fun estDateW(txt: String, dpSize: Float): Float =
+                measureTextDp(txt, dpSize, true, dens) * 1.03f
 
             val chosenDate = when {
                 estDateW(fullDate, dateDp) <= leftAvailW -> fullDate
@@ -1297,12 +1386,17 @@ object Renderer {
                 }
 
                 val weekAvailW = (effW - padH * 2).coerceAtLeast(160).toFloat()
+                val dateTopGapDp = max(1f, weekLineGap)
                 val estWeekH = if (hasWeekWeather) {
-                    weekPadV * 2f + weekCellPadV * 2f + weekLineGap * 3f +
-                        (weekTextDp * 1.16f + weekTextDp * 1.15f + weekTextDp * 1.16f) * effSc + weekIconDp
+                    val wRowH = lineHeightDp(weekTextDp * effSc, true, dens, 0.5f)
+                    val dRowH = lineHeightDp(weekTextDp * effSc, true, dens, 0.5f)
+                    val tRowH = lineHeightDp(weekTextDp * effSc, true, dens, 0.5f)
+                    weekPadV * 2f + weekCellPadV * 2f + dateTopGapDp + weekLineGap * 2f +
+                        wRowH + dRowH + tRowH + weekIconDp
                 } else {
-                    weekPadV * 2f + weekCellPadV * 2f + weekLineGap +
-                        (weekTextDp * 1.16f + weekTextDp * 1.15f) * effSc
+                    val wRowH = lineHeightDp(weekTextDp * effSc, true, dens, 0.5f)
+                    val dRowH = lineHeightDp(weekTextDp * effSc, true, dens, 0.5f)
+                    weekPadV * 2f + weekCellPadV * 2f + dateTopGapDp + wRowH + dRowH
                 }
                 val weekBmpW = 640
                 val weekBmpH = (weekBmpW.toFloat() * estWeekH / weekAvailW).toInt().coerceIn(72, 240)
