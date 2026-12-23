@@ -264,30 +264,9 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
 
         bandPath.reset()
         if (n >= 2) {
-            bandPath.moveTo(maxPts[0], maxPts[1])
-            for (i in 0 until n - 1) {
-                val midX = (maxPts[i * 2] + maxPts[(i + 1) * 2]) * 0.5f
-                bandPath.cubicTo(
-                    midX,
-                    maxPts[i * 2 + 1],
-                    midX,
-                    maxPts[(i + 1) * 2 + 1],
-                    maxPts[(i + 1) * 2],
-                    maxPts[(i + 1) * 2 + 1]
-                )
-            }
+            appendSmoothCurve(bandPath, maxPts, n, reverse = false, moveToStart = true)
             bandPath.lineTo(minPts[(n - 1) * 2], minPts[(n - 1) * 2 + 1])
-            for (i in n - 1 downTo 1) {
-                val midX = (minPts[i * 2] + minPts[(i - 1) * 2]) * 0.5f
-                bandPath.cubicTo(
-                    midX,
-                    minPts[i * 2 + 1],
-                    midX,
-                    minPts[(i - 1) * 2 + 1],
-                    minPts[(i - 1) * 2],
-                    minPts[(i - 1) * 2 + 1]
-                )
-            }
+            appendSmoothCurve(bandPath, minPts, n, reverse = true, moveToStart = false)
             bandPath.close()
         }
     }
@@ -742,18 +721,31 @@ class HourlyForecastChartView(ctx: Context) : View(ctx) {
     }
 }
 
-private fun buildSmoothPath(path: Path, pts: FloatArray, count: Int) {
+private fun appendSmoothCurve(
+    path: Path,
+    pts: FloatArray,
+    count: Int,
+    reverse: Boolean,
+    moveToStart: Boolean
+) {
     if (count <= 0) return
-    path.moveTo(pts[0], pts[1])
-    if (count == 1) return
-    for (i in 0 until count - 1) {
-        val x0 = pts[i * 2]
-        val y0 = pts[i * 2 + 1]
-        val x1 = pts[(i + 1) * 2]
-        val y1 = pts[(i + 1) * 2 + 1]
-        val midX = (x0 + x1) * 0.5f
-        path.cubicTo(midX, y0, midX, y1, x1, y1)
+    if (!reverse) {
+        if (moveToStart) path.moveTo(pts[0], pts[1])
+        for (i in 0 until count - 1) {
+            val midX = (pts[i * 2] + pts[(i + 1) * 2]) * 0.5f
+            path.cubicTo(midX, pts[i * 2 + 1], midX, pts[(i + 1) * 2 + 1], pts[(i + 1) * 2], pts[(i + 1) * 2 + 1])
+        }
+    } else {
+        if (moveToStart) path.moveTo(pts[(count - 1) * 2], pts[(count - 1) * 2 + 1])
+        for (i in count - 1 downTo 1) {
+            val midX = (pts[i * 2] + pts[(i - 1) * 2]) * 0.5f
+            path.cubicTo(midX, pts[i * 2 + 1], midX, pts[(i - 1) * 2 + 1], pts[(i - 1) * 2], pts[(i - 1) * 2 + 1])
+        }
     }
+}
+
+private fun buildSmoothPath(path: Path, pts: FloatArray, count: Int) {
+    appendSmoothCurve(path, pts, count, reverse = false, moveToStart = true)
 }
 
 private fun drawWindArrow(canvas: Canvas, cx: Float, cy: Float, radius: Float, fromDeg: Double, paint: Paint) {

@@ -338,7 +338,8 @@ class FengTab(
 
         fun runFilter() {
             val p = purposes[sp.selectedItemPosition]
-            val by = pickAgeEdit.text.toString().toIntOrNull() ?: 0
+            val rawBy = pickAgeEdit.text.toString().toIntOrNull() ?: 0
+            val by = if (rawBy in 1900..2100) rawBy else 0
             val clash = if (by > 0) ((by + 8) % 12 + 6) % 12 else -1
             val taboo = listOf(5, 14, 23, 3, 7, 13, 18, 22, 27)
             dayList.removeAllViews()
@@ -871,8 +872,8 @@ class FengTab(
         resultCard.addView(textCol, ui.params(0, ui.WRAP, weight = 1f))
 
         fun runCompat(animate: Boolean) {
-            val y1 = compatEdit1.text.toString().toIntOrNull() ?: 1993
-            val y2 = e2.text.toString().toIntOrNull() ?: 1996
+            val y1 = compatEdit1.text.toString().toIntOrNull()?.takeIf { it in 1900..2100 } ?: 1993
+            val y2 = e2.text.toString().toIntOrNull()?.takeIf { it in 1900..2100 } ?: 1996
             val diff = abs((y1 + 8) % 12 - (y2 + 8) % 12)
             val score: Int
             val label: String
@@ -1029,13 +1030,28 @@ class FengTab(
             val d = dEdit.text.toString().toIntOrNull()
             val m = mEdit.text.toString().toIntOrNull()
             val name = nameEdit.text.toString().trim()
-            if (name.isEmpty() || d == null || m == null || d !in 1..31 || m !in 1..12) {
-                errTv.text = "Vui l\u00F2ng nh\u1EADp t\u00EAn, ng\u00E0y (1\u201331) v\u00E0 th\u00E1ng (1\u201312) h\u1EE3p l\u1EC7."
+            val isLunar = cb.isChecked
+            val validDate = if (d != null && m != null && m in 1..12) {
+                if (isLunar) {
+                    d in 1..30
+                } else {
+                    try {
+                        LocalDate.of(2024, m, d)
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+            } else {
+                false
+            }
+            if (name.isEmpty() || !validDate || d == null || m == null) {
+                errTv.text = "Vui l\u00F2ng nh\u1EADp t\u00EAn v\u00E0 ng\u00E0y/th\u00E1ng h\u1EE3p l\u1EC7."
                 errTv.visibility = View.VISIBLE
             } else {
                 errTv.visibility = View.GONE
                 val list = Events.load(ctx).toMutableList()
-                list.add(Events.Ev(System.currentTimeMillis(), name, d, m, cb.isChecked))
+                list.add(Events.Ev(System.currentTimeMillis(), name, d, m, isLunar))
                 Events.save(ctx, list)
                 nameEdit.setText("")
                 renderEvents()

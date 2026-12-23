@@ -615,7 +615,7 @@ object Renderer {
         else -> "\uD83D\uDFE4" to "Nguy h\u1EA1i"
     }
 
-    fun updateAll(c: Context) {
+    fun updateAll(c: Context, refreshPreviews: Boolean = false) {
         val mgr = AppWidgetManager.getInstance(c)
         val p = c.getSharedPreferences("vnwidget", 0)
         for (t in TARGETS) {
@@ -653,7 +653,9 @@ object Renderer {
                 }
             }
         }
-        updateSystemPreviews(c)
+        if (refreshPreviews) {
+            updateSystemPreviews(c)
+        }
     }
 
     private fun defaultPreviewOptions(p: SharedPreferences): PreviewOptions = PreviewOptions(
@@ -926,9 +928,11 @@ object Renderer {
                 val root = wRoot ?: JSONObject(wjson)
                 val cur = root.getJSONObject("current")
                 val daily = wDaily ?: root.getJSONObject("daily")
-                val todayIdx = dailyIndex[isoDate(cal)] ?: 0
+                val apiTime = cur.optString("time", "")
+                val todayKey = if (apiTime.length >= 10) apiTime.substring(0, 10) else isoDate(cal)
+                val todayIdx = dailyIndex[todayKey] ?: 0
                 val code = cur.getInt("weather_code")
-                val pop0 = daily.getJSONArray("precipitation_probability_max").optInt(todayIdx)
+                val pop0 = daily.optJSONArray("precipitation_probability_max")?.optInt(todayIdx) ?: 0
 
                 val isDay = cur.optInt("is_day", 1) == 1
                 wIconRes = Weather.iconRes(code, isDay)
@@ -1398,15 +1402,20 @@ object Renderer {
                     val dRowH = lineHeightDp(weekTextDp * effSc, true, dens, 0.5f)
                     weekPadV * 2f + weekCellPadV * 2f + dateTopGapDp + wRowH + dRowH
                 }
-                val weekBmpW = 640
-                val weekBmpH = (weekBmpW.toFloat() * estWeekH / weekAvailW).toInt().coerceIn(72, 240)
-                val weekRefW = weekAvailW * dens
-                val weekBmp = if (st.borderStyle == 2) {
-                    makeGlassPill(weekBmpW, weekBmpH, st, 18, weekRefW, dens)
+                if (st.footAlpha.coerceIn(0, 100) == 0) {
+                    vis(R.id.week_bg, false)
                 } else {
-                    makeRound(weekBmpW, weekBmpH, st.footColor, st.footAlpha.coerceIn(0, 100), 16, weekRefW, dens)
+                    val weekBmpW = 640
+                    val weekBmpH = (weekBmpW.toFloat() * estWeekH / weekAvailW).toInt().coerceIn(72, 240)
+                    val weekRefW = weekAvailW * dens
+                    val weekBmp = if (st.borderStyle == 2) {
+                        makeGlassPill(weekBmpW, weekBmpH, st, 18, weekRefW, dens)
+                    } else {
+                        makeRound(weekBmpW, weekBmpH, st.footColor, st.footAlpha.coerceIn(0, 100), 16, weekRefW, dens)
+                    }
+                    rv.setImageViewBitmap(R.id.week_bg, weekBmp)
+                    vis(R.id.week_bg, true)
                 }
-                rv.setImageViewBitmap(R.id.week_bg, weekBmp)
             }
         }
 

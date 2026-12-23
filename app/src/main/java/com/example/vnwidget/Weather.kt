@@ -17,6 +17,21 @@ object Weather {
     const val DEFAULT_LAT = "20.9630"
     const val DEFAULT_LON = "105.8327"
 
+    fun parseCoord(raw: String?, min: Double, max: Double): Double? {
+        val norm = raw?.trim()?.replace(',', '.') ?: return null
+        val v = norm.toDoubleOrNull() ?: return null
+        if (!v.isFinite() || v < min || v > max) return null
+        return v
+    }
+
+    private fun isValidJsonBody(body: String): Boolean {
+        return try {
+            org.json.JSONObject(body).has("current")
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
     const val DEFAULT_REFRESH_IDX = 1
 
     val REFRESH_NAMES: List<String> = listOf(
@@ -109,8 +124,10 @@ object Weather {
             }
             return
         }
-        val lat = prefs.getString("lat", DEFAULT_LAT) ?: DEFAULT_LAT
-        val lon = prefs.getString("lon", DEFAULT_LON) ?: DEFAULT_LON
+        val lat = parseCoord(prefs.getString("lat", DEFAULT_LAT), -90.0, 90.0)
+            ?.let { Gps.fmt(it) } ?: DEFAULT_LAT
+        val lon = parseCoord(prefs.getString("lon", DEFAULT_LON), -180.0, 180.0)
+            ?.let { Gps.fmt(it) } ?: DEFAULT_LON
         val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,apparent_temperature,is_day,weather_code,relative_humidity_2m,dew_point_2m,precipitation,wind_speed_10m,wind_direction_10m,uv_index" +
             "&hourly=temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,uv_index,is_day" +
@@ -120,7 +137,13 @@ object Weather {
         conn.connectTimeout = 10_000
         conn.readTimeout = 10_000
         try {
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) {
+                throw IllegalStateException("HTTP ${conn.responseCode}")
+            }
             val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
+            if (!isValidJsonBody(body)) {
+                throw IllegalStateException("Invalid weather JSON")
+            }
             prefs.edit()
                 .putString("wjson", body)
                 .putLong("last", now)
@@ -144,7 +167,9 @@ object Weather {
         conn.connectTimeout = 7_000
         conn.readTimeout = 7_000
         try {
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return
             val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
+            if (!isValidJsonBody(body)) return
             prefs.edit()
                 .putString("ajson", body)
                 .apply()

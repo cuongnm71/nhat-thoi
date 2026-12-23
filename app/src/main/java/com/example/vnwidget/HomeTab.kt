@@ -184,8 +184,9 @@ class HomeTab(
     }
 
     private fun renderAll(animateCal: Boolean = false, slideDir: Int = 0) {
-        renderCal(animateCal, slideDir)
-        renderDetail()
+        val userEvents = Events.load(ui.ctx)
+        renderCal(animateCal, slideDir, userEvents)
+        renderDetail(userEvents)
     }
 
     private fun navBtn(iconRes: Int, contentDesc: String, onClick: () -> Unit): View {
@@ -402,8 +403,11 @@ class HomeTab(
         legendDivider.setBackgroundColor(Pal.DIVIDER)
         calBox.addView(legendDivider, ui.params(ui.MATCH, ui.dp(1), top = Space.MD, bottom = Space.SM))
 
+        val legendScroll = android.widget.HorizontalScrollView(ui.ctx).apply {
+            isHorizontalScrollBarEnabled = false
+        }
         val legend = ui.row()
-        legend.gravity = Gravity.CENTER
+        legend.gravity = Gravity.CENTER_VERTICAL
         legend.addView(legendItem(Pal.INDIGO, "H\u00F4m nay", ring = true))
         legend.addView(
             legendItem(Color.parseColor("#10B981"), "Ho\u00E0ng \u0111\u1EA1o", ring = false),
@@ -417,7 +421,8 @@ class HomeTab(
             legendItem(Pal.RED, "M1 / R\u1EB1m", ring = false),
             ui.params(ui.WRAP, ui.WRAP, left = Space.MD)
         )
-        calBox.addView(legend, ui.params(ui.MATCH, ui.WRAP))
+        legendScroll.addView(legend)
+        calBox.addView(legendScroll, ui.params(ui.MATCH, ui.WRAP))
     }
 
     private fun createDayCell(): DayCell {
@@ -464,10 +469,13 @@ class HomeTab(
         return cell
     }
 
-    private fun renderCal(animate: Boolean = false, slideDir: Int = 0) {
+    private fun renderCal(
+        animate: Boolean = false,
+        slideDir: Int = 0,
+        userEvents: List<Events.Ev> = Events.load(ui.ctx)
+    ) {
         val midInfo = Lunar.analyze(15, ym.monthValue, ym.year)
         val today = LocalDate.now()
-        val userEvents = Events.load(ui.ctx)
 
         monthTitleTv.text = "TH\u00C1NG ${ym.monthValue}, ${ym.year}"
         monthSubTv.text = "Th\u00E1ng ${midInfo.canChiMonth} \u2022 N\u0103m ${midInfo.canChiYear}"
@@ -587,12 +595,12 @@ class HomeTab(
         return r
     }
 
-    private fun renderDetail() {
+    private fun renderDetail(userEvents: List<Events.Ev> = Events.load(ui.ctx)) {
         val info = Lunar.analyze(sel.dayOfMonth, sel.monthValue, sel.year)
         val week = sel.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
         val isSun = sel.dayOfWeek.value == 7
         val isToday = sel == LocalDate.now()
-        val dayEvents = eventsForDate(sel, info, Events.load(ui.ctx))
+        val dayEvents = eventsForDate(sel, info, userEvents)
 
         detailBox.removeAllViews()
         detailBox.background = ui.rect(Pal.CARD, Radius.LG)

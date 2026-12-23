@@ -491,6 +491,9 @@ object AppUpdater {
                         }
                     }
                     output.flush()
+                    if (!cancelled.get() && contentLen > 0L && totalRead != contentLen) {
+                        throw IllegalStateException("Incomplete download: $totalRead/$contentLen")
+                    }
                 }
             }
         } finally {
@@ -552,7 +555,10 @@ object AppUpdater {
     }
 
     private fun openReleasePage(activity: Activity, ui: Ui, url: String) {
-        if (url.isEmpty()) return
+        if (!isTrustedHttpsUrl(url)) {
+            ui.toast("Li\u00EAn k\u1EBFt c\u1EADp nh\u1EADt kh\u00F4ng h\u1EE3p l\u1EC7")
+            return
+        }
         try {
             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
         } catch (_: Throwable) {

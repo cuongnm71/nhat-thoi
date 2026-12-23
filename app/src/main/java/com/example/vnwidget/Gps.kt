@@ -10,6 +10,7 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import java.util.Locale
 
@@ -67,20 +68,33 @@ object Gps {
                     onResult(loc ?: lastKnown(c))
                 }
             } else {
-                lm.requestSingleUpdate(
-                    provider,
-                    object : LocationListener {
-                        override fun onLocationChanged(location: Location) {
-                            onResult(location)
-                        }
+                val handler = Handler(Looper.getMainLooper())
+                var done = false
+                lateinit var listener: LocationListener
+                val timeout = Runnable {
+                    if (done) return@Runnable
+                    done = true
+                    try {
+                        lm.removeUpdates(listener)
+                    } catch (_: Throwable) {
+                    }
+                    onResult(lastKnown(c))
+                }
+                listener = object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        if (done) return
+                        done = true
+                        handler.removeCallbacks(timeout)
+                        onResult(location)
+                    }
 
-                        override fun onProviderEnabled(provider: String) {}
-                        override fun onProviderDisabled(provider: String) {}
-                        @Deprecated("Deprecated in Java")
-                        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-                    },
-                    Looper.getMainLooper()
-                )
+                    override fun onProviderEnabled(provider: String) {}
+                    override fun onProviderDisabled(provider: String) {}
+                    @Deprecated("Deprecated in Java")
+                    override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                }
+                lm.requestSingleUpdate(provider, listener, Looper.getMainLooper())
+                handler.postDelayed(timeout, 15_000L)
             }
         } catch (_: Throwable) {
             onResult(lastKnown(c))

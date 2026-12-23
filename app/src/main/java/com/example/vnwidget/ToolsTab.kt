@@ -92,6 +92,7 @@ class ToolsTab(
     private lateinit var saveBtn: Button
     private val mainHandler = Handler(Looper.getMainLooper())
     private var resetSaveBtnRunnable: Runnable? = null
+    private var previewRenderRunnable: Runnable? = null
     private var showingSavedToastBar: Boolean = false
 
     private val defaults: Map<String, String> = mapOf(
@@ -1145,7 +1146,7 @@ class ToolsTab(
                 override fun onProgressChanged(s: SeekBar?, p: Int, u: Boolean) {
                     valTv.text = "${min + p}$unit"
                     if (u) markDirty()
-                    renderPreview()
+                    schedulePreviewRender()
                 }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
@@ -1339,6 +1340,17 @@ class ToolsTab(
         onPreviewKindChanged()
     }
 
+    private fun schedulePreviewRender() {
+        if (!ready) return
+        previewRenderRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            previewRenderRunnable = null
+            renderPreview()
+        }
+        previewRenderRunnable = r
+        mainHandler.postDelayed(r, 60L)
+    }
+
     private fun renderPreview() {
         if (!ready) return
         val opts = previewOptionsNow()
@@ -1346,6 +1358,21 @@ class ToolsTab(
     }
 
     private fun save() {
+        val rawLat = latEdit.text.toString().trim()
+        val rawLon = lonEdit.text.toString().trim()
+        val parsedLat = if (rawLat.isEmpty()) Weather.DEFAULT_LAT.toDouble() else Weather.parseCoord(rawLat, -90.0, 90.0)
+        val parsedLon = if (rawLon.isEmpty()) Weather.DEFAULT_LON.toDouble() else Weather.parseCoord(rawLon, -180.0, 180.0)
+        if (parsedLat == null || parsedLon == null) {
+            ui.toast("V\u0129 \u0111\u1ED9 (-90..90) ho\u1EB7c kinh \u0111\u1ED9 (-180..180) kh\u00F4ng h\u1EE3p l\u1EC7")
+            return
+        }
+        val nextName = nameEdit.text.toString().trim().ifEmpty { Weather.DEFAULT_NAME }
+        val nextLat = Gps.fmt(parsedLat)
+        val nextLon = Gps.fmt(parsedLon)
+        val locChanged = nextName != prefs.getString("name", Weather.DEFAULT_NAME) ||
+            nextLat != prefs.getString("lat", Weather.DEFAULT_LAT) ||
+            nextLon != prefs.getString("lon", Weather.DEFAULT_LON)
+
         val ed = prefs.edit()
         for ((k, v) in colorValues) {
             ed.putString(k, v.trim())
@@ -1359,18 +1386,30 @@ class ToolsTab(
         for ((k, pair) in dropdowns) {
             ed.putInt(k, pair.first.selectedItemPosition)
         }
-        ed.putString("name", nameEdit.text.toString().trim().ifEmpty { Weather.DEFAULT_NAME })
-        ed.putString("lat", latEdit.text.toString().trim().ifEmpty { Weather.DEFAULT_LAT })
-        ed.putString("lon", lonEdit.text.toString().trim().ifEmpty { Weather.DEFAULT_LON })
-        ed.putLong("last", 0L)
+        ed.putString("name", nextName)
+        ed.putString("lat", nextLat)
+        ed.putString("lon", nextLon)
+        if (locChanged) {
+            ed.putLong("last", 0L)
+        }
         for ((k, pair) in pickers) {
             val pos = pair.first.selectedItemPosition
             ed.putString(k, if (pos > 0) pair.second[pos - 1].second else "")
         }
         ed.apply()
+        latEdit.setText(nextLat)
+        lonEdit.setText(nextLon)
         Weather.schedule(ctx)
-        Renderer.updateAll(ctx)
-        BaseWidget.refreshAll(ctx)
+        val appCtx = ctx.applicationContext
+        Thread {
+            if (locChanged) {
+                try {
+                    Weather.fetch(appCtx, force = true)
+                } catch (_: Throwable) {
+                }
+            }
+            Renderer.updateAll(appCtx, refreshPreviews = true)
+        }.start()
 
         dirty = false
         showingSavedToastBar = true
@@ -1450,13 +1489,17 @@ class ToolsTab(
                     ui.toast("Kh\u00F4ng l\u1EA5y \u0111\u01B0\u1EE3c v\u1ECB tr\u00ED. H\u00E3y b\u1EADt V\u1ECB tr\u00ED (GPS) trong c\u00E0i \u0111\u1EB7t m\u00E1y.")
                     return@current
                 }
+                val appCtx = ctx.applicationContext
                 Thread {
-                    Gps.applyLocation(ctx, loc, true)
+                    Gps.applyLocation(appCtx, loc, true)
+                    try {
+                        Weather.fetch(appCtx, force = true)
+                    } catch (_: Throwable) {
+                    }
+                    Renderer.updateAll(appCtx)
                     mainHandler.post {
                         reloadLocation()
                         setGpsLoading(false)
-                        Renderer.updateAll(ctx)
-                        BaseWidget.refreshAll(ctx)
                         ui.toast("\u0110\u00E3 c\u1EADp nh\u1EADt th\u1EDDi ti\u1EBFt theo v\u1ECB tr\u00ED hi\u1EC7n t\u1EA1i")
                     }
                 }.start()

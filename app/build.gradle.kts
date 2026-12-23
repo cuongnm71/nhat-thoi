@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.vnwidget"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10201
-        versionName = "1.2.1"
+        versionCode = 10202
+        versionName = "1.2.2"
     }
 
     buildTypes {
@@ -34,4 +34,5 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
 }

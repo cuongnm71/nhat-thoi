@@ -139,14 +139,7 @@ object Links {
     }
 
     fun pendingWeather(c: Context, reqCode: Int = 2): PendingIntent {
-        val i = intentFor(c, WEATHER) ?: Intent(c, MainActivity::class.java)
-            .setAction(MainActivity.ACTION_OPEN_WEATHER)
-            .putExtra(MainActivity.EXTRA_TAB, MainActivity.TAB_WEATHER)
-            .addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            )
+        val i = intentFor(c, WEATHER)!!
         return PendingIntent.getActivity(
             c,
             reqCode,

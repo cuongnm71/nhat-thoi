@@ -73,7 +73,14 @@ open class BaseWidget : AppWidgetProvider() {
             Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED -> {
-                Renderer.updateAll(context)
+                val pending = goAsync()
+                Thread {
+                    try {
+                        Renderer.updateAll(context)
+                    } finally {
+                        pending.finish()
+                    }
+                }.start()
             }
         }
     }

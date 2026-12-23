@@ -54,6 +54,12 @@ abstract class SquareMetricCardView(ctx: Context) : View(ctx) {
         fillPaint.color = Pal.CARD
         canvas.drawRoundRect(cardRect, r, r, fillPaint)
     }
+
+    protected fun ellipsizeToWidth(text: String, paint: Paint, maxWidthPx: Float): String {
+        if (maxWidthPx <= 0f || paint.measureText(text) <= maxWidthPx) return text
+        val tp = android.text.TextPaint(paint)
+        return android.text.TextUtils.ellipsize(text, tp, maxWidthPx, android.text.TextUtils.TruncateAt.END).toString()
+    }
 }
 
 class PrecipCardView(ctx: Context) : SquareMetricCardView(ctx) {
@@ -113,7 +119,7 @@ class PrecipCardView(ctx: Context) : SquareMetricCardView(ctx) {
 
         subPaint.textAlign = Paint.Align.LEFT
         subPaint.textSize = (width * 0.075f).coerceIn(10.5f * d, 13f * d)
-        canvas.drawText(subText, pad, height - pad, subPaint)
+        canvas.drawText(ellipsizeToWidth(subText, subPaint, width - pad * 2f), pad, height - pad, subPaint)
     }
 }
 
@@ -171,7 +177,7 @@ class WindCardView(ctx: Context) : SquareMetricCardView(ctx) {
 
         subPaint.textAlign = Paint.Align.CENTER
         subPaint.textSize = (width * 0.072f).coerceIn(10f * d, 12.5f * d)
-        canvas.drawText(dirText, cx, cy + r * 0.68f, subPaint)
+        canvas.drawText(ellipsizeToWidth(dirText, subPaint, r * 1.4f), cx, cy + r * 0.68f, subPaint)
     }
 }
 
@@ -343,7 +349,7 @@ class HumidityCardView(ctx: Context) : SquareMetricCardView(ctx) {
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val inset = 1f * d
-        val r = 16f * d
+        val r = 24f * d
         cardRect.set(inset, inset, width - inset, height - inset)
 
         fillPaint.color = Pal.CARD
@@ -397,7 +403,13 @@ class HumidityCardView(ctx: Context) : SquareMetricCardView(ctx) {
 
         subPaint.textAlign = Paint.Align.LEFT
         subPaint.textSize = (width * 0.075f).coerceIn(10.5f * d, 13f * d)
-        canvas.drawText("\u0110i\u1EC3m s\u01B0\u01A1ng", badgeCx + badgeR + 6f * d, badgeCy + subPaint.textSize * 0.35f, subPaint)
+        val lblX = badgeCx + badgeR + 6f * d
+        canvas.drawText(
+            ellipsizeToWidth("\u0110i\u1EC3m s\u01B0\u01A1ng", subPaint, width - pad - lblX),
+            lblX,
+            badgeCy + subPaint.textSize * 0.35f,
+            subPaint
+        )
     }
 }
 
@@ -442,6 +454,6 @@ class FeelsLikeCardView(ctx: Context) : SquareMetricCardView(ctx) {
 
         subPaint.textAlign = Paint.Align.LEFT
         subPaint.textSize = (width * 0.075f).coerceIn(10.5f * d, 13f * d)
-        canvas.drawText(descText, pad, height - pad, subPaint)
+        canvas.drawText(ellipsizeToWidth(descText, subPaint, width - pad * 2f), pad, height - pad, subPaint)
     }
 }

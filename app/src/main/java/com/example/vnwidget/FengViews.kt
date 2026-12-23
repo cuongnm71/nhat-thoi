@@ -215,6 +215,12 @@ class ScoreRingView(ctx: Context) : View(ctx) {
         }
     }
 
+    override fun onDetachedFromWindow() {
+        animator?.cancel()
+        animator = null
+        super.onDetachedFromWindow()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val sz = (88f * d).toInt()
         setMeasuredDimension(sz, sz)

@@ -21,10 +21,10 @@ class ConvertTab(private val ui: Ui) {
         clipToPadding = false
     }
     private val contentRoot = ui.col()
-    private val today = LocalDate.now()
-    private val eD = ui.input(today.dayOfMonth.toString())
-    private val eM = ui.input(today.monthValue.toString())
-    private val eY = ui.input(today.year.toString())
+    private val initToday = LocalDate.now()
+    private val eD = ui.input(initToday.dayOfMonth.toString())
+    private val eM = ui.input(initToday.monthValue.toString())
+    private val eY = ui.input(initToday.year.toString())
     private val out = ui.col()
     private val errTv = ui.tv("", Type.CAPTION, Pal.RED)
     private val leapCb = ui.checkbox("Th\u00E1ng nhu\u1EADn (n\u1EBFu c\u00F3)", false)
@@ -211,10 +211,11 @@ class ConvertTab(private val ui: Ui) {
     }
 
     private fun openDatePicker() {
-        val d = eD.text.toString().toIntOrNull() ?: today.dayOfMonth
-        val m = eM.text.toString().toIntOrNull() ?: today.monthValue
-        val y = eY.text.toString().toIntOrNull() ?: today.year
-        val safe = if (!lunarMode) (fromSolar(d, m, y) ?: today) else today
+        val now = LocalDate.now()
+        val d = eD.text.toString().toIntOrNull() ?: now.dayOfMonth
+        val m = eM.text.toString().toIntOrNull() ?: now.monthValue
+        val y = eY.text.toString().toIntOrNull() ?: now.year
+        val safe = if (!lunarMode) (fromSolar(d, m, y) ?: now) else now
         DatePickerDialog(
             ui.ctx,
             { _, yr, mo, dy -> applyQuickDate(LocalDate.of(yr, mo + 1, dy)) },
@@ -301,7 +302,7 @@ class ConvertTab(private val ui: Ui) {
                         renderAgeResult(ageResultBox, dob, now)
                     }
                 },
-                yr.coerceIn(1920, today.year),
+                yr.coerceIn(1920, LocalDate.now().year),
                 mo - 1,
                 dy
             ).show()

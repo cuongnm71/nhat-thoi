@@ -152,8 +152,8 @@ object ColorPickerDialog {
         footer.gravity = Gravity.END or Gravity.CENTER_VERTICAL
         val closeBtn = smallBtn(ui, "\u0110\u00F3ng", Pal.FIELD, Pal.SUB, Pal.BORDER)
         val okBtn = smallBtn(ui, "Ch\u1ECDn", Pal.INDIGO, Color.WHITE)
-        footer.addView(closeBtn, ui.params(ui.WRAP, ui.dp(44), right = Space.SM))
-        footer.addView(okBtn, ui.params(ui.WRAP, ui.dp(44)))
+        footer.addView(closeBtn, ui.params(ui.WRAP, ui.dp(Space.TOUCH_MIN), right = Space.SM))
+        footer.addView(okBtn, ui.params(ui.WRAP, ui.dp(Space.TOUCH_MIN)))
         closeBtn.setPadding(ui.dp(Space.LG), 0, ui.dp(Space.LG), 0)
         okBtn.setPadding(ui.dp(20), 0, ui.dp(20), 0)
         ui.put(root, footer, Space.MD)
@@ -402,6 +402,7 @@ object ColorPickerDialog {
         private var cx = 0f
         private var cy = 0f
         private var radius = 0f
+        private val tmpHsv = FloatArray(3)
 
         var onChanged: ((Float, Float) -> Unit)? = null
         var onReleased: (() -> Unit)? = null
@@ -460,7 +461,10 @@ object ColorPickerDialog {
             val tx = cx + (cos(rad) * sat * radius).toFloat()
             val ty = cy + (sin(rad) * sat * radius).toFloat()
             val tr = 8f * density
-            thumbFill.color = Color.HSVToColor(floatArrayOf(hue, sat, value))
+            tmpHsv[0] = hue
+            tmpHsv[1] = sat
+            tmpHsv[2] = value
+            thumbFill.color = Color.HSVToColor(tmpHsv)
             canvas.drawCircle(tx, ty, tr, thumbFill)
             canvas.drawCircle(tx, ty, tr + 1f * density, thumbOuter)
             canvas.drawCircle(tx, ty, tr, thumbInner)
@@ -517,6 +521,7 @@ object ColorPickerDialog {
         private var hue = 0f
         private var sat = 0f
         private var value = 1f
+        private val tmpHsv = FloatArray(3)
 
         var onChanged: ((Float) -> Unit)? = null
         var onReleased: (() -> Unit)? = null
@@ -531,7 +536,10 @@ object ColorPickerDialog {
 
         private fun updateShader() {
             if (trackRect.width() <= 0f) return
-            val fullColor = Color.HSVToColor(floatArrayOf(hue, sat, 1f))
+            tmpHsv[0] = hue
+            tmpHsv[1] = sat
+            tmpHsv[2] = 1f
+            val fullColor = Color.HSVToColor(tmpHsv)
             trackPaint.shader = LinearGradient(
                 trackRect.left,
                 0f,
@@ -561,7 +569,10 @@ object ColorPickerDialog {
             val tx = trackRect.left + value * trackRect.width()
             val ty = height / 2f
             val tr = 8.5f * density
-            thumbFill.color = Color.HSVToColor(floatArrayOf(hue, sat, value))
+            tmpHsv[0] = hue
+            tmpHsv[1] = sat
+            tmpHsv[2] = value
+            thumbFill.color = Color.HSVToColor(tmpHsv)
             canvas.drawCircle(tx, ty, tr, thumbFill)
             canvas.drawCircle(tx, ty, tr + 1f * density, thumbOuter)
             canvas.drawCircle(tx, ty, tr, thumbInner)

@@ -125,9 +125,17 @@ object WeatherData {
                 }
             }
 
-            val todayIso = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-            val nowHourPrefix = java.time.LocalDateTime.now()
-                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH"))
+            val apiTime = cur.optString("time", "")
+            val todayIso = if (apiTime.length >= 10) {
+                apiTime.substring(0, 10)
+            } else {
+                LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            }
+            val nowHourPrefix = if (apiTime.length >= 13) {
+                apiTime.substring(0, 13)
+            } else {
+                java.time.LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH"))
+            }
 
             val dayCodesByDate = HashMap<String, ArrayList<Int>>()
             val nightCodesByDate = HashMap<String, ArrayList<Int>>()

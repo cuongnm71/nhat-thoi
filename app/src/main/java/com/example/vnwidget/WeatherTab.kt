@@ -40,9 +40,7 @@ class WeatherTab(
     }
     private val contentRoot = ui.col()
 
-    private lateinit var locNameTv: TextView
     private lateinit var updatedTv: TextView
-    private lateinit var refreshBtn: TextView
     private lateinit var heroTempTv: TextView
     private lateinit var heroDescTv: TextView
     private lateinit var heroFeelsTv: TextView
@@ -66,6 +64,7 @@ class WeatherTab(
 
     private var currentSnapshot: WeatherSnapshot? = null
     private var loading: Boolean = false
+    private var searchSeq: Int = 0
 
     private class ChartHScroll(ctx: Context, private val touchSlop: Float) : HorizontalScrollView(ctx) {
         private var downX = 0f
@@ -149,15 +148,6 @@ class WeatherTab(
         val root = contentRoot
         val p = ui.dp(Space.LG)
         root.setPadding(p, p, p, p)
-
-        // Hidden references kept for state sync with GlassHeaderView
-        locNameTv = ui.tv(
-            prefs.getString("name", Weather.DEFAULT_NAME) ?: Weather.DEFAULT_NAME,
-            Type.TITLE,
-            Pal.DARK,
-            bold = true
-        )
-        refreshBtn = ui.tv("L\u00E0m m\u1EDBi", Type.CAPTION, Pal.INDIGO, bold = true, center = true)
 
         // Frameless centered hero current weather section
         val heroWrap = ui.col().apply {
@@ -393,9 +383,6 @@ class WeatherTab(
     private fun renderFromCache() {
         val snap = WeatherData.load(prefs)
         currentSnapshot = snap
-        val locName = (prefs.getString("name", Weather.DEFAULT_NAME) ?: Weather.DEFAULT_NAME)
-            .ifBlank { Weather.DEFAULT_NAME }
-        locNameTv.text = locName
 
         if (snap == null) {
             updatedTv.text = "Ch\u01B0a c\u00F3 d\u1EEF li\u1EC7u"
@@ -403,6 +390,16 @@ class WeatherTab(
             heroDescTv.text = "Ch\u1EA1m L\u00E0m m\u1EDBi \u0111\u1EC3 t\u1EA3i th\u1EDDi ti\u1EBFt"
             heroFeelsTv.text = "C\u1EA3m gi\u00E1c nh\u01B0 --\u00B0"
             heroRangeTv.text = "\u0110\u00EAm: --\u00B0 \u2022 Ng\u00E0y: --\u00B0"
+            updateForecastHints(null)
+            dailyChart.setData(emptyList(), dailyMode)
+            hourlyChart.setData(emptyList(), hourlyMode)
+            precipCard.setData(null, null)
+            windCard.setData(null, null)
+            aqiCard.setData(null)
+            uvCard.setData(null)
+            humidityCard.setData(null, null)
+            feelsCard.setData(0.0, null)
+            onHeaderChanged()
             return
         }
 
@@ -433,8 +430,6 @@ class WeatherTab(
     private fun refreshWeather(force: Boolean) {
         if (loading) return
         loading = true
-        refreshBtn.text = "\u0110ang t\u1EA3i\u2026"
-        refreshBtn.isEnabled = false
         onHeaderChanged()
         val appCtx = ctx.applicationContext
         Thread {
@@ -442,14 +437,11 @@ class WeatherTab(
             try {
                 Weather.fetch(appCtx, force = force, includeAir = true)
                 Renderer.updateAll(appCtx)
-                BaseWidget.refreshAll(appCtx)
             } catch (_: Throwable) {
                 ok = false
             }
             mainHandler.post {
                 loading = false
-                refreshBtn.text = "L\u00E0m m\u1EDBi"
-                refreshBtn.isEnabled = true
                 renderFromCache()
                 onHeaderChanged()
                 if (!ok) {
@@ -494,11 +486,13 @@ class WeatherTab(
                 ui.toast("Nh\u1EADp \u00EDt nh\u1EA5t 2 k\u00FD t\u1EF1.")
                 return@btn
             }
+            val seq = ++searchSeq
             resultsCol.removeAllViews()
             resultsCol.addView(ui.tv("\u0110ang t\u00ECm ki\u1EBFm\u2026", Type.CAPTION, Pal.SUB))
             Thread {
                 val found = Weather.searchPlaces(q)
                 mainHandler.post {
+                    if (seq != searchSeq || !dlg.isShowing) return@post
                     resultsCol.removeAllViews()
                     if (found.isEmpty()) {
                         resultsCol.addView(ui.tv("Kh\u00F4ng t\u00ECm th\u1EA5y \u0111\u1ECBa \u0111i\u1EC3m ph\u00F9 h\u1EE3p.", Type.CAPTION, Pal.SUB))

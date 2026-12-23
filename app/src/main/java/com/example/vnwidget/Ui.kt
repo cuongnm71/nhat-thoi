@@ -78,7 +78,7 @@ object Space {
     const val MD: Int = 12
     const val LG: Int = 16
     const val XL: Int = 24
-    const val TOUCH_MIN: Int = 44
+    const val TOUCH_MIN: Int = 48
 }
 
 // Material 3 rounded corner system:
@@ -326,6 +326,16 @@ class UiDropdown(
         }
         sheet.addView(scroll, ui.params(ui.MATCH, ui.WRAP))
 
+        sheet.setOnApplyWindowInsetsListener { v, ins ->
+            val bottom = if (Build.VERSION.SDK_INT >= 30) {
+                ins.getInsets(android.view.WindowInsets.Type.systemBars()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                ins.systemWindowInsetBottom
+            }
+            v.setPadding(ui.dp(Space.LG), ui.dp(Space.MD), ui.dp(Space.LG), ui.dp(Space.LG) + bottom)
+            ins
+        }
         dlg.setContentView(sheet)
         dlg.setOnDismissListener {
             applyIdleBackground()
@@ -555,11 +565,7 @@ class Ui(val ctx: Context) {
         b.setPadding(hPad, vPad, hPad, vPad)
 
         val isLightBg = Color.luminance(bg) > 0.6f
-        val content = if (isLightBg) {
-            rect(bg, Radius.PILL)
-        } else {
-            rect(bg, Radius.PILL)
-        }
+        val content = rect(bg, Radius.PILL)
         val rippleCol = if (isLightBg) Pal.INDIGO_15 else Color.parseColor("#3DFFFFFF")
         b.background = ripple(content, Radius.PILL, rippleCol)
         b.stateListAnimator = null

@@ -99,7 +99,8 @@ class GlassHeaderView(private val ui: Ui) : LinearLayout(ui.ctx) {
             gravity = Gravity.CENTER
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            minimumHeight = ui.dp(36)
+            minimumHeight = ui.dp(48)
+            minHeight = ui.dp(48)
             setPadding(ui.dp(14), ui.dp(6), ui.dp(14), ui.dp(6))
             background = ui.ripple(ui.rect(bg, Radius.PILL), Radius.PILL, rippleCol)
             setOnClickListener {
@@ -107,7 +108,7 @@ class GlassHeaderView(private val ui: Ui) : LinearLayout(ui.ctx) {
                 onClick()
             }
         }
-        actionWrap.addView(btn, ui.params(ui.WRAP, ui.dp(36)))
+        actionWrap.addView(btn, ui.params(ui.WRAP, ui.dp(48)))
     }
 
     fun setSubBar(view: View?) {

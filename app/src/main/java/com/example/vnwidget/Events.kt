@@ -45,9 +45,14 @@ object Events {
 
     fun load(c: Context): List<Ev> {
         val out = ArrayList<Ev>()
-        try {
-            val arr = JSONArray(prefs(c).getString("events", "[]") ?: "[]")
-            for (i in 0 until arr.length()) {
+        val raw = prefs(c).getString("events", "[]") ?: "[]"
+        val arr = try {
+            JSONArray(raw)
+        } catch (_: Throwable) {
+            return out
+        }
+        for (i in 0 until arr.length()) {
+            try {
                 val o = arr.getJSONObject(i)
                 out.add(
                     Ev(
@@ -58,8 +63,8 @@ object Events {
                         o.getBoolean("lunar")
                     )
                 )
+            } catch (_: Throwable) {
             }
-        } catch (_: Throwable) {
         }
         return out
     }
@@ -80,7 +85,8 @@ object Events {
 
     fun next(ev: Ev, today: LocalDate): LocalDate? {
         var best: LocalDate? = null
-        for (y in (today.year - 1)..(today.year + 1)) {
+        val maxYear = if (!ev.lunar && ev.d == 29 && ev.m == 2) today.year + 4 else today.year + 1
+        for (y in (today.year - 1)..maxYear) {
             var candidate: LocalDate? = null
             if (ev.lunar) {
                 val s = Lunar.lunarToSolar(ev.d, ev.m, y, false)

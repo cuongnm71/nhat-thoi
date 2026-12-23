@@ -186,16 +186,27 @@ class MainActivity : Activity() {
         root.setOnApplyWindowInsetsListener { _, ins ->
             val topInset: Int
             val bottomInset: Int
+            val leftInset: Int
+            val rightInset: Int
             if (Build.VERSION.SDK_INT >= 30) {
-                val bars = ins.getInsets(WindowInsets.Type.systemBars())
+                val bars = ins.getInsets(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
                 topInset = bars.top
                 bottomInset = bars.bottom
+                leftInset = bars.left
+                rightInset = bars.right
             } else {
                 @Suppress("DEPRECATION")
                 topInset = ins.systemWindowInsetTop
                 @Suppress("DEPRECATION")
                 bottomInset = ins.systemWindowInsetBottom
+                @Suppress("DEPRECATION")
+                leftInset = ins.systemWindowInsetLeft
+                @Suppress("DEPRECATION")
+                rightInset = ins.systemWindowInsetRight
             }
+            root.setPadding(leftInset, 0, rightInset, 0)
             glassHeader.setTopInset(topInset)
             navWrap.setPadding(0, 0, 0, bottomInset)
             ins
@@ -221,10 +232,11 @@ class MainActivity : Activity() {
         setIntent(intent)
         val requestedTab = intent.getIntExtra(EXTRA_TAB, -1)
         if (requestedTab in tabViews.indices) {
+            val changedTab = requestedTab != currentTab
             select(requestedTab, animate = false)
             if (requestedTab == TAB_HOME) {
                 home.goToday()
-            } else if (requestedTab == TAB_WEATHER) {
+            } else if (requestedTab == TAB_WEATHER && !changedTab) {
                 weather.onShow()
             }
         }
@@ -390,18 +402,21 @@ class MainActivity : Activity() {
             Gps.hasForeground(this) &&
             now - prefs.getLong("gps_ts", 0L) > 600_000L
         ) {
-            prefs.edit().putLong("gps_ts", now).apply()
             val appCtx = applicationContext
             Gps.current(this) { loc ->
                 if (loc != null) {
+                    prefs.edit().putLong("gps_ts", System.currentTimeMillis()).apply()
                     Thread {
                         Gps.applyLocation(appCtx, loc, false)
+                        try {
+                            Weather.fetch(appCtx, force = false)
+                        } catch (_: Throwable) {
+                        }
                         runOnUiThread {
                             tools.reloadLocation()
                             weather.reloadLocation()
                         }
                         Renderer.updateAll(appCtx)
-                        BaseWidget.refreshAll(appCtx)
                     }.start()
                 }
             }

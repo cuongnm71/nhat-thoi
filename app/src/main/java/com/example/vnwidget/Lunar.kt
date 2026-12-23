@@ -381,12 +381,14 @@ object Lunar {
         if (b11 - a11 > 365) {
             val leapOff = leapOffset(a11)
             var leapMonth = leapOff - 2
-            if (leapMonth < 0) leapMonth += 12
+            if (leapMonth <= 0) leapMonth += 12
             if (leap && lm != leapMonth) {
                 return null
             } else if (leap || off >= leapOff) {
                 off += 1
             }
+        } else if (leap) {
+            return null
         }
         val k = floor(0.5 + (a11 - 2415021.076998695) / 29.530588853).toInt()
         val monthStart = newMoon(k + off)
