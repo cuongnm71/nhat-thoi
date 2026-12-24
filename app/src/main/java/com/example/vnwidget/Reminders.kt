@@ -128,8 +128,21 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED -> {
-                Reminders.schedule(context)
-                Weather.schedule(context)
+                val pending = goAsync()
+                Thread {
+                    try {
+                        Reminders.schedule(context)
+                        if (BaseWidget.hasAny(context)) {
+                            try {
+                                Renderer.updateAll(context)
+                            } catch (_: Throwable) {
+                            }
+                        }
+                        Weather.schedule(context)
+                    } finally {
+                        pending.finish()
+                    }
+                }.start()
             }
         }
     }

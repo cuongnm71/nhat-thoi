@@ -396,6 +396,16 @@ class MainActivity : Activity() {
         AppUpdater.onResume(this, ui)
         Reminders.schedule(this)
         Weather.schedule(this)
+        tools.refreshBatteryCard()
+        if (BaseWidget.hasAny(this)) {
+            val appCtx = applicationContext
+            Thread {
+                try {
+                    Renderer.updateAll(appCtx)
+                } catch (_: Throwable) {
+                }
+            }.start()
+        }
         val prefs = getSharedPreferences("vnwidget", 0)
         val now = System.currentTimeMillis()
         if (prefs.getBoolean("auto_gps", false) &&

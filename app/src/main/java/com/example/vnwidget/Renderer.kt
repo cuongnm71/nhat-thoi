@@ -632,24 +632,34 @@ object Renderer {
                         @Suppress("DEPRECATION")
                         opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
                     }
-                    raw?.filter { it.width > 0f && it.height > 0f }?.distinct().orEmpty()
+                    raw?.filter { it.width > 0f && it.height > 0f }?.distinct()?.take(16).orEmpty()
                 } else {
                     emptyList()
                 }
 
+                var updated = false
                 if (Build.VERSION.SDK_INT >= 31 && validSizes.isNotEmpty()) {
-                    val mapped = validSizes.associateWith { sz ->
-                        val w = sz.width.toInt()
-                        val h = sz.height.toInt()
-                        val kind = kindFor(p, w, h, t.kind)
-                        build(c, layoutFor(kind), kind, w, h)
+                    try {
+                        val mapped = validSizes.associateWith { sz ->
+                            val w = sz.width.toInt()
+                            val h = sz.height.toInt()
+                            val kind = kindFor(p, w, h, t.kind)
+                            build(c, layoutFor(kind), kind, w, h)
+                        }
+                        mgr.updateAppWidget(wid, RemoteViews(mapped))
+                        updated = true
+                    } catch (_: Throwable) {
+                        // Fall back to single-size update when an OEM launcher rejects multi-size RemoteViews
                     }
-                    mgr.updateAppWidget(wid, RemoteViews(mapped))
-                } else {
-                    val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-                    val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
-                    val kind = kindFor(p, minW, maxH, t.kind)
-                    mgr.updateAppWidget(wid, build(c, layoutFor(kind), kind, minW, maxH))
+                }
+                if (!updated) {
+                    try {
+                        val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+                        val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+                        val kind = kindFor(p, minW, maxH, t.kind)
+                        mgr.updateAppWidget(wid, build(c, layoutFor(kind), kind, minW, maxH))
+                    } catch (_: Throwable) {
+                    }
                 }
             }
         }

@@ -81,6 +81,7 @@ class ToolsTab(
     private lateinit var latEdit: EditText
     private lateinit var lonEdit: EditText
     private lateinit var gpsBtn: Button
+    private lateinit var batteryCard: LinearLayout
     private lateinit var previewStageWrap: LinearLayout
     private lateinit var previewFrame: FrameLayout
     private lateinit var stageBgBtn: FrameLayout
@@ -1037,12 +1038,58 @@ class ToolsTab(
         ui.put(
             c,
             ui.tv(
-                "Ch\u1EBF \u0111\u1ED9 Auto \u0111\u1EC3 h\u1EC7 th\u1ED1ng t\u1EF1 c\u1EADp nh\u1EADt (~30 ph\u00FAt). Khi m\u00E1y ng\u1EE7 s\u00E2u (Doze), Android c\u00F3 th\u1EC3 l\u00F9i nh\u1EB9 l\u1ECBch ch\u1EA1y n\u1EC1n.",
+                "L\u1ECBch tu\u1EA7n v\u00E0 ng\u00E0y \u00E2m/d\u01B0\u01A1ng lu\u00F4n t\u1EF1 l\u1EADt qua n\u1EEDa \u0111\u00EAm v\u00E0 d\u1EF1 ph\u00F2ng m\u1ED7i 30 ph\u00FAt. Ch\u1EBF \u0111\u1ED9 Auto d\u00F9ng l\u1ECBch m\u1EB7c \u0111\u1ECBnh c\u1EE7a h\u1EC7 th\u1ED1ng.",
                 Type.CAPTION,
                 Pal.MUTED
             ),
             Space.XS
         )
+
+        buildBatteryCard(root)
+    }
+
+    private fun buildBatteryCard(parent: LinearLayout) {
+        val card = ui.col()
+        card.background = ui.rect(Pal.AMBER_L, Radius.LG, Pal.AMBER_B, 1)
+        val p = ui.dp(Space.LG)
+        card.setPadding(p, p, p, p)
+        ui.put(
+            card,
+            ui.tv(
+                "Gi\u1EEF widget c\u1EADp nh\u1EADt \u1ED5n \u0111\u1ECBnh",
+                Type.BODY,
+                Pal.AMBER,
+                true
+            )
+        )
+        ui.put(
+            card,
+            ui.tv(
+                "M\u1ED9t s\u1ED1 m\u00E1y (Realme, OPPO, Xiaomi, vivo...) hay \u0111\u00F3ng b\u0103ng app n\u1EC1n l\u00E0m l\u1ECBch tu\u1EA7n kh\u00F4ng nh\u1EA3y qua ng\u00E0y m\u1EDBi. H\u00E3y b\u1EADt \"Cho ph\u00E9p ch\u1EA1y n\u1EC1n\" v\u00E0 \"T\u1EF1 kh\u1EDFi ch\u1EA1y\" (Kh\u00F4ng h\u1EA1n ch\u1EBF pin) trong C\u00E0i \u0111\u1EB7t \u1EE9ng d\u1EE5ng.",
+                Type.CAPTION,
+                Pal.BODY
+            ),
+            Space.XS
+        )
+        val openBtn = ui.btn(
+            "M\u1EDF c\u00E0i \u0111\u1EB7t pin & ch\u1EA1y n\u1EC1n",
+            Pal.AMBER,
+            Color.WHITE
+        ) {
+            BaseWidget.openAppSettings(ctx)
+        }.apply {
+            minimumHeight = ui.dp(Space.TOUCH_MIN)
+        }
+        ui.put(card, openBtn, Space.SM)
+        batteryCard = card
+        parent.addView(card, ui.params(ui.MATCH, ui.WRAP, bottom = Space.MD))
+        refreshBatteryCard()
+    }
+
+    fun refreshBatteryCard() {
+        if (!::batteryCard.isInitialized) return
+        val ignoring = BaseWidget.isIgnoringBatteryOptimizations(ctx)
+        batteryCard.visibility = if (ignoring) View.GONE else View.VISIBLE
     }
 
     private fun panelCard(parent: LinearLayout): LinearLayout {

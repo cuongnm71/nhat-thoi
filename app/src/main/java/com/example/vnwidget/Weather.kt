@@ -2,14 +2,19 @@ package com.example.vnwidget
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobScheduler
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.os.Build
 import android.os.SystemClock
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Calendar
 
 object Weather {
     const val PREFS = "vnwidget"
@@ -59,14 +64,76 @@ object Weather {
         return REFRESH_MS[idx]
     }
 
+    const val ACTION_MIDNIGHT = "com.example.vnwidget.MIDNIGHT_REFRESH"
+    private const val REFRESH_REQ_CODE = 7002
+    private const val MIDNIGHT_REQ_CODE = 7003
+    private const val SYNC_JOB_ID = 7004
+    private const val AUTO_JOB_INTERVAL_MS = 30L * 60_000L
+
     private fun refreshPendingIntent(c: Context): PendingIntent {
         val i = Intent(c, WidgetRefreshReceiver::class.java)
         return PendingIntent.getBroadcast(
             c,
-            7002,
+            REFRESH_REQ_CODE,
             i,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    private fun midnightPendingIntent(c: Context): PendingIntent {
+        val i = Intent(c, WidgetRefreshReceiver::class.java).setAction(ACTION_MIDNIGHT)
+        return PendingIntent.getBroadcast(
+            c,
+            MIDNIGHT_REQ_CODE,
+            i,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    fun nextMidnightMs(nowMs: Long = System.currentTimeMillis()): Long {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = nowMs
+        cal.add(Calendar.DAY_OF_YEAR, 1)
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 5)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    fun scheduleMidnight(c: Context) {
+        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = midnightPendingIntent(c)
+        am.cancel(pi)
+        if (!BaseWidget.hasAny(c)) return
+        val triggerAt = nextMidnightMs()
+        if (Build.VERSION.SDK_INT >= 31 && am.canScheduleExactAlarms()) {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        } else {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+        }
+    }
+
+    fun scheduleJob(c: Context) {
+        val js = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
+        if (!BaseWidget.hasAny(c)) {
+            js.cancel(SYNC_JOB_ID)
+            return
+        }
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val interval = refreshIntervalMs(prefs)
+        val periodMs = if (interval > 0L) interval.coerceAtLeast(15L * 60_000L) else AUTO_JOB_INTERVAL_MS
+        val existing = js.getPendingJob(SYNC_JOB_ID)
+        if (existing != null && existing.intervalMillis == periodMs) return
+        val job = JobInfo.Builder(SYNC_JOB_ID, ComponentName(c, WidgetSyncJobService::class.java))
+            .setPeriodic(periodMs)
+            .setPersisted(true)
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_NONE)
+            .build()
+        try {
+            js.schedule(job)
+        } catch (_: Throwable) {
+        }
     }
 
     fun schedule(c: Context) {
@@ -74,13 +141,21 @@ object Weather {
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = refreshPendingIntent(c)
         am.cancel(pi)
+        if (!BaseWidget.hasAny(c)) {
+            scheduleMidnight(c)
+            scheduleJob(c)
+            return
+        }
         val interval = refreshIntervalMs(prefs)
-        if (interval <= 0L || !BaseWidget.hasAny(c)) return
-        am.setAndAllowWhileIdle(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            SystemClock.elapsedRealtime() + interval,
-            pi
-        )
+        if (interval > 0L) {
+            am.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime() + interval,
+                pi
+            )
+        }
+        scheduleMidnight(c)
+        scheduleJob(c)
     }
 
     data class PlaceResult(
@@ -99,10 +174,15 @@ object Weather {
         }
     }
 
-    fun fetch(c: Context, force: Boolean, includeAir: Boolean = false) {
+    fun fetch(
+        c: Context,
+        force: Boolean,
+        includeAir: Boolean = false,
+        shortTimeout: Boolean = false
+    ) {
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (prefs.getBoolean("auto_gps", false)) {
+        if (!shortTimeout && prefs.getBoolean("auto_gps", false)) {
             try {
                 val loc = Gps.lastKnown(c)
                 if (loc != null) {
@@ -118,7 +198,7 @@ object Weather {
                 val lat0 = prefs.getString("lat", DEFAULT_LAT) ?: DEFAULT_LAT
                 val lon0 = prefs.getString("lon", DEFAULT_LON) ?: DEFAULT_LON
                 try {
-                    fetchAir(prefs, lat0, lon0)
+                    fetchAir(prefs, lat0, lon0, shortTimeout)
                 } catch (_: Throwable) {
                 }
             }
@@ -134,8 +214,9 @@ object Weather {
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant" +
             "&timezone=auto&forecast_days=16"
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 10_000
-        conn.readTimeout = 10_000
+        val wxTimeout = if (shortTimeout) 4_000 else 10_000
+        conn.connectTimeout = wxTimeout
+        conn.readTimeout = wxTimeout
         try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) {
                 throw IllegalStateException("HTTP ${conn.responseCode}")
@@ -153,19 +234,25 @@ object Weather {
         }
         if (includeAir || prefs.getBoolean("show_extra", true)) {
             try {
-                fetchAir(prefs, lat, lon)
+                fetchAir(prefs, lat, lon, shortTimeout)
             } catch (_: Throwable) {
             }
         }
     }
 
-    private fun fetchAir(prefs: SharedPreferences, lat: String, lon: String) {
+    private fun fetchAir(
+        prefs: SharedPreferences,
+        lat: String,
+        lon: String,
+        shortTimeout: Boolean = false
+    ) {
         val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=$lat&longitude=$lon" +
             "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide" +
             "&hourly=us_aqi,pm2_5&timezone=auto&forecast_days=7"
         val conn = URL(url).openConnection() as HttpURLConnection
-        conn.connectTimeout = 7_000
-        conn.readTimeout = 7_000
+        val airTimeout = if (shortTimeout) 3_000 else 7_000
+        conn.connectTimeout = airTimeout
+        conn.readTimeout = airTimeout
         try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return
             val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
