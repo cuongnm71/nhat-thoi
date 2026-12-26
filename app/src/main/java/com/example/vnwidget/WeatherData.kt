@@ -72,12 +72,33 @@ data class WeatherSnapshot(
 object WeatherData {
     private val SHORT_DOW = arrayOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
 
+    private class CacheEntry(
+        val wjson: String,
+        val ajson: String?,
+        val locName: String,
+        val lastMs: Long,
+        val snapshot: WeatherSnapshot
+    )
+
+    @Volatile
+    private var cacheEntry: CacheEntry? = null
+
     fun load(prefs: SharedPreferences): WeatherSnapshot? {
         val wjson = prefs.getString("wjson", null) ?: return null
         val ajson = prefs.getString("ajson", null)
         val locName = (prefs.getString("name", Weather.DEFAULT_NAME) ?: Weather.DEFAULT_NAME)
             .ifBlank { Weather.DEFAULT_NAME }
         val lastMs = prefs.getLong("last", 0L)
+
+        val cached = cacheEntry
+        if (cached != null &&
+            cached.lastMs == lastMs &&
+            cached.locName == locName &&
+            cached.wjson == wjson &&
+            cached.ajson == ajson
+        ) {
+            return cached.snapshot
+        }
 
         return try {
             val root = JSONObject(wjson)
@@ -139,6 +160,7 @@ object WeatherData {
 
             val dayCodesByDate = HashMap<String, ArrayList<Int>>()
             val nightCodesByDate = HashMap<String, ArrayList<Int>>()
+            val prevIsoByDate = HashMap<String, String>()
             val hourlyList = ArrayList<HourlyPoint>()
             if (hourlyObj != null) {
                 val times = hourlyObj.optJSONArray("time")
@@ -170,10 +192,12 @@ object WeatherData {
                     } else if (hh >= 18) {
                         nightCodesByDate.getOrPut(dateKey) { ArrayList() }.add(code)
                     } else {
-                        val prevIso = runCatching {
-                            LocalDate.parse(dateKey).minusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)
-                        }.getOrNull()
-                        if (prevIso != null) {
+                        val prevIso = prevIsoByDate.getOrPut(dateKey) {
+                            runCatching {
+                                LocalDate.parse(dateKey).minusDays(1).format(DateTimeFormatter.ISO_LOCAL_DATE)
+                            }.getOrDefault("")
+                        }
+                        if (prevIso.isNotEmpty()) {
                             nightCodesByDate.getOrPut(prevIso) { ArrayList() }.add(code)
                         }
                     }
@@ -262,7 +286,7 @@ object WeatherData {
             }
 
             val todayDaily = dailyList.firstOrNull { it.isoDate == todayIso } ?: dailyList.firstOrNull()
-            WeatherSnapshot(
+            val snap = WeatherSnapshot(
                 locationName = locName,
                 updatedAtMs = lastMs,
                 temp = cur.optDouble("temperature_2m", 0.0),
@@ -284,6 +308,8 @@ object WeatherData {
                 daily = dailyList,
                 air = airCurrent
             )
+            cacheEntry = CacheEntry(wjson, ajson, locName, lastMs, snap)
+            snap
         } catch (_: Throwable) {
             null
         }

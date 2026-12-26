@@ -64,6 +64,10 @@ class ToolsTab(
     private val checks = LinkedHashMap<String, Pair<CheckBox, Boolean>>()
     private val dropdowns = LinkedHashMap<String, Pair<UiDropdown, Int>>()
     private val pickers = LinkedHashMap<String, Pair<UiDropdown, List<Pair<String, String>>>>()
+    private val appPickerDropdowns = LinkedHashMap<String, UiDropdown>()
+    private var appsLoaded: Boolean = false
+    private var appsLoading: Boolean = false
+    private val autoAppLabel: String = "T\u1EF1 \u0111\u1ED9ng (khuy\u00EAn d\u00F9ng)"
     private val kindButtons = LinkedHashMap<String, TextView>()
     private val groupChips = ArrayList<TextView>()
     private val groupPanels = ArrayList<LinearLayout>()
@@ -840,6 +844,9 @@ class ToolsTab(
             }
         }
         scroll.scrollTo(0, 0)
+        if (idx == 4) {
+            loadInstalledAppsIfNeeded()
+        }
     }
 
     private fun buildColorGroup(root: LinearLayout) {
@@ -1236,15 +1243,45 @@ class ToolsTab(
 
     private fun appPicker(c: LinearLayout, label: String, key: String) {
         ui.put(c, ui.tv(label, Type.CAPTION, Pal.SUB), Space.MD)
-        val apps = Links.launcherApps(ctx)
-        val names = listOf("T\u1EF1 \u0111\u1ED9ng (khuy\u00EAn d\u00F9ng)") + apps.map { it.first }
-        val dd = ui.dropdown(names, title = label, searchable = true)
         val saved = prefs.getString(key, "") ?: ""
-        val idx = apps.indexOfFirst { it.second == saved }
-        dd.setSelection(if (idx >= 0) idx + 1 else 0)
-        dd.onItemSelected = { markDirty() }
-        pickers[key] = Pair(dd, apps)
+        val placeholder = if (saved.isNotEmpty()) {
+            "\u0110ang t\u1EA3i danh s\u00E1ch\u2026"
+        } else {
+            autoAppLabel
+        }
+        val dd = ui.dropdown(listOf(placeholder), title = label, searchable = true)
+        dd.onItemSelected = {
+            if (appsLoaded) markDirty()
+        }
+        appPickerDropdowns[key] = dd
         ui.put(c, dd, Space.XS)
+    }
+
+    // Query PackageManager once on a worker thread and share results across all 3 app pickers
+    private fun loadInstalledAppsIfNeeded() {
+        if (appsLoaded || appsLoading || appPickerDropdowns.isEmpty()) return
+        appsLoading = true
+        val appCtx = ctx.applicationContext
+        Thread {
+            val apps = try {
+                Links.launcherApps(appCtx)
+            } catch (_: Throwable) {
+                emptyList()
+            }
+            val names = listOf(autoAppLabel) + apps.map { it.first }
+            mainHandler.post {
+                appsLoading = false
+                val act = ctx as? android.app.Activity
+                if (act != null && (act.isFinishing || act.isDestroyed)) return@post
+                for ((key, dd) in appPickerDropdowns) {
+                    val saved = prefs.getString(key, "") ?: ""
+                    val idx = apps.indexOfFirst { it.second == saved }
+                    dd.setOptions(names, if (idx >= 0) idx + 1 else 0)
+                    pickers[key] = Pair(dd, apps)
+                }
+                appsLoaded = true
+            }
+        }.start()
     }
 
     private fun preset(row: LinearLayout, cols: List<String>, liquidGlass: Boolean = false) {

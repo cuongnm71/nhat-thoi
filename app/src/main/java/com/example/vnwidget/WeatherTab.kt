@@ -63,6 +63,8 @@ class WeatherTab(
     private val feelsCard = FeelsLikeCardView(ctx)
 
     private var currentSnapshot: WeatherSnapshot? = null
+    private var lastRenderedSnapshot: WeatherSnapshot? = null
+    private var hasRenderedEmpty: Boolean = false
     private var loading: Boolean = false
     private var searchSeq: Int = 0
 
@@ -96,7 +98,6 @@ class WeatherTab(
 
     init {
         buildUi()
-        renderFromCache()
     }
 
     fun view(): View = scroll
@@ -133,9 +134,10 @@ class WeatherTab(
     fun onShow() {
         renderFromCache()
         val snap = currentSnapshot
-        val stale = System.currentTimeMillis() - prefs.getLong("last", 0L) > 15 * 60_000L
+        val stale = System.currentTimeMillis() - prefs.getLong("last", 0L) >= Weather.minRefreshAgeMs(prefs)
         val missingHourly = snap == null || snap.hourly.isEmpty()
-        if (!loading && (stale || missingHourly)) {
+        val missingAir = prefs.getBoolean("show_extra", true) && prefs.getString("ajson", null).isNullOrBlank()
+        if (!loading && (stale || missingHourly || missingAir)) {
             refreshWeather(force = missingHourly)
         }
     }
@@ -385,6 +387,12 @@ class WeatherTab(
         currentSnapshot = snap
 
         if (snap == null) {
+            if (hasRenderedEmpty) {
+                onHeaderChanged()
+                return
+            }
+            lastRenderedSnapshot = null
+            hasRenderedEmpty = true
             updatedTv.text = "Ch\u01B0a c\u00F3 d\u1EEF li\u1EC7u"
             heroTempTv.text = "--"
             heroDescTv.text = "Ch\u1EA1m L\u00E0m m\u1EDBi \u0111\u1EC3 t\u1EA3i th\u1EDDi ti\u1EBFt"
@@ -404,6 +412,12 @@ class WeatherTab(
         }
 
         updatedTv.text = WeatherData.relativeTime(snap.updatedAtMs)
+        if (snap === lastRenderedSnapshot) {
+            onHeaderChanged()
+            return
+        }
+        lastRenderedSnapshot = snap
+        hasRenderedEmpty = false
         heroTempTv.text = "${snap.temp.roundToInt()}"
         heroDescTv.text = Weather.desc(snap.weatherCode)
 
@@ -432,20 +446,30 @@ class WeatherTab(
         loading = true
         onHeaderChanged()
         val appCtx = ctx.applicationContext
+        val prevLast = prefs.getLong("last", 0L)
+        val prevAjson = prefs.getString("ajson", null)
         Thread {
             var ok = true
             try {
                 Weather.fetch(appCtx, force = force, includeAir = true)
-                Renderer.updateAll(appCtx)
             } catch (_: Throwable) {
                 ok = false
             }
+            val changed = prefs.getLong("last", 0L) != prevLast ||
+                prefs.getString("ajson", null) != prevAjson
+            // Update app UI immediately before redrawing home screen widgets
             mainHandler.post {
                 loading = false
                 renderFromCache()
                 onHeaderChanged()
                 if (!ok) {
                     ui.toast("Kh\u00F4ng t\u1EA3i \u0111\u01B0\u1EE3c d\u1EEF li\u1EC7u th\u1EDDi ti\u1EBFt.")
+                }
+            }
+            if (ok && (changed || force)) {
+                try {
+                    Renderer.updateAll(appCtx)
+                } catch (_: Throwable) {
                 }
             }
         }.start()

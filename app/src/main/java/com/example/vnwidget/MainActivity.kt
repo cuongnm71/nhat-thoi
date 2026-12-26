@@ -7,6 +7,8 @@ import android.graphics.PorterDuff
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
@@ -16,6 +18,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import java.time.YearMonth
 
 class MainActivity : Activity() {
     companion object {
@@ -34,12 +37,16 @@ class MainActivity : Activity() {
 
     private lateinit var ui: Ui
     private lateinit var glassHeader: GlassHeaderView
-    private lateinit var home: HomeTab
-    private lateinit var weather: WeatherTab
-    private lateinit var convert: ConvertTab
-    private lateinit var feng: FengTab
-    private lateinit var tools: ToolsTab
-    private lateinit var tabViews: List<View>
+    private lateinit var tabContent: FrameLayout
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var startupBgTask: Runnable? = null
+    private var resumeSyncTask: Runnable? = null
+    private var home: HomeTab? = null
+    private var weather: WeatherTab? = null
+    private var convert: ConvertTab? = null
+    private var feng: FengTab? = null
+    private var tools: ToolsTab? = null
+    private val tabViews = arrayOfNulls<View>(5)
     private val navItems = ArrayList<NavItem>()
     private var currentTab: Int = -1
     private var permCallback: (() -> Unit)? = null
@@ -58,61 +65,6 @@ class MainActivity : Activity() {
         }
 
         glassHeader = GlassHeaderView(ui)
-
-        convert = ConvertTab(ui)
-        home = HomeTab(
-            ui,
-            onDetail = { date ->
-                convert.lookupSolar(date)
-                select(2)
-            },
-            onOpenProfile = {
-                select(3)
-                feng.openOwnerProfile()
-            },
-            onMonthChanged = {
-                if (currentTab == 0) updateHeaderForTab(0)
-            }
-        )
-        tools = ToolsTab(
-            ui,
-            askPerms = { perms, then -> askPermissions(perms, then) },
-            onPreviewKindChanged = {
-                if (currentTab == 4) updateHeaderForTab(4)
-            }
-        )
-        weather = WeatherTab(
-            ui,
-            askPerms = { perms, then -> askPermissions(perms, then) },
-            onLocationChanged = {
-                tools.reloadLocation()
-                if (currentTab == TAB_WEATHER) updateHeaderForTab(TAB_WEATHER)
-            },
-            onHeaderChanged = {
-                if (currentTab == TAB_WEATHER) updateHeaderForTab(TAB_WEATHER)
-            }
-        )
-        feng = FengTab(
-            ui,
-            monthProvider = { home.ym },
-            askPerms = { perms, then -> askPermissions(perms, then) },
-            onApplyElement = { hanh ->
-                tools.applyElementTheme(hanh)
-                select(4)
-            },
-            onOwnerChanged = {
-                home.refreshProfile()
-                convert.refreshOwnerYear()
-                if (currentTab == 3) updateHeaderForTab(3)
-            },
-            onInspectDate = { date ->
-                convert.lookupSolar(date)
-                select(2)
-            },
-            onEventsChanged = { home.refreshEvents() }
-        )
-
-        tabViews = listOf(home.view(), weather.view(), convert.view(), feng.view(), tools.view())
         glassHeader.onSurfaceColorChanged = { col ->
             if (Build.VERSION.SDK_INT < 35) {
                 @Suppress("DEPRECATION")
@@ -121,23 +73,8 @@ class MainActivity : Activity() {
         }
         root.addView(glassHeader, ui.params(ui.MATCH, ui.WRAP))
 
-        val content = FrameLayout(this)
-        for (v in tabViews) {
-            content.addView(v, FrameLayout.LayoutParams(ui.MATCH, ui.MATCH))
-        }
-        root.addView(content, ui.params(ui.MATCH, 0, weight = 1f))
-
-        home.setTopHeaderPadding(0)
-        weather.setTopHeaderPadding(0)
-        convert.setTopHeaderPadding(0)
-        feng.setTopHeaderPadding(0)
-        tools.setTopHeaderPadding(0)
-
-        home.setOnScrollListener { y -> if (currentTab == 0) glassHeader.onScrollChanged(y) }
-        weather.setOnScrollListener { y -> if (currentTab == 1) glassHeader.onScrollChanged(y) }
-        convert.setOnScrollListener { y -> if (currentTab == 2) glassHeader.onScrollChanged(y) }
-        feng.setOnScrollListener { y -> if (currentTab == 3) glassHeader.onScrollChanged(y) }
-        tools.setOnScrollListener { y -> if (currentTab == 4) glassHeader.onScrollChanged(y) }
+        tabContent = FrameLayout(this)
+        root.addView(tabContent, ui.params(ui.MATCH, 0, weight = 1f))
 
         val navWrap = ui.col()
         navWrap.setBackgroundColor(Pal.SURFACE_CONTAINER)
@@ -223,8 +160,112 @@ class MainActivity : Activity() {
         val initialTab = intent?.getIntExtra(EXTRA_TAB, TAB_HOME)
             ?.takeIf { it in tabViews.indices } ?: TAB_HOME
         select(initialTab, animate = false)
-        Thread { Renderer.updateSystemPreviews(applicationContext) }.start()
-        AppUpdater.checkOnLaunch(this, ui)
+        // Defer non-critical background startup work until after initial frame settles
+        val startup = Runnable {
+            startupBgTask = null
+            if (isFinishing || isDestroyed) return@Runnable
+            val appCtx = applicationContext
+            Thread { Renderer.updateSystemPreviews(appCtx) }.start()
+            AppUpdater.checkOnLaunch(this, ui)
+        }
+        startupBgTask = startup
+        mainHandler.postDelayed(startup, 900L)
+    }
+
+    private fun ensureTab(idx: Int): View {
+        tabViews[idx]?.let { return it }
+        val view: View = when (idx) {
+            0 -> {
+                val tab = HomeTab(
+                    ui,
+                    onDetail = { date ->
+                        ensureTab(2)
+                        convert?.lookupSolar(date)
+                        select(2)
+                    },
+                    onOpenProfile = {
+                        ensureTab(3)
+                        select(3)
+                        feng?.openOwnerProfile()
+                    },
+                    onMonthChanged = {
+                        if (currentTab == 0) updateHeaderForTab(0)
+                    }
+                )
+                tab.setTopHeaderPadding(0)
+                tab.setOnScrollListener { y -> if (currentTab == 0) glassHeader.onScrollChanged(y) }
+                home = tab
+                tab.view()
+            }
+            TAB_WEATHER -> {
+                val tab = WeatherTab(
+                    ui,
+                    askPerms = { perms, then -> askPermissions(perms, then) },
+                    onLocationChanged = {
+                        tools?.reloadLocation()
+                        if (currentTab == TAB_WEATHER) updateHeaderForTab(TAB_WEATHER)
+                    },
+                    onHeaderChanged = {
+                        if (currentTab == TAB_WEATHER) updateHeaderForTab(TAB_WEATHER)
+                    }
+                )
+                tab.setTopHeaderPadding(0)
+                tab.setOnScrollListener { y -> if (currentTab == TAB_WEATHER) glassHeader.onScrollChanged(y) }
+                weather = tab
+                tab.view()
+            }
+            2 -> {
+                val tab = ConvertTab(ui)
+                tab.setTopHeaderPadding(0)
+                tab.setOnScrollListener { y -> if (currentTab == 2) glassHeader.onScrollChanged(y) }
+                convert = tab
+                tab.view()
+            }
+            3 -> {
+                val tab = FengTab(
+                    ui,
+                    monthProvider = { home?.ym ?: YearMonth.now() },
+                    askPerms = { perms, then -> askPermissions(perms, then) },
+                    onApplyElement = { hanh ->
+                        ensureTab(4)
+                        tools?.applyElementTheme(hanh)
+                        select(4)
+                    },
+                    onOwnerChanged = {
+                        home?.refreshProfile()
+                        convert?.refreshOwnerYear()
+                        if (currentTab == 3) updateHeaderForTab(3)
+                    },
+                    onInspectDate = { date ->
+                        ensureTab(2)
+                        convert?.lookupSolar(date)
+                        select(2)
+                    },
+                    onEventsChanged = { home?.refreshEvents() }
+                )
+                tab.setTopHeaderPadding(0)
+                tab.setOnScrollListener { y -> if (currentTab == 3) glassHeader.onScrollChanged(y) }
+                feng = tab
+                tab.view()
+            }
+            else -> {
+                val tab = ToolsTab(
+                    ui,
+                    askPerms = { perms, then -> askPermissions(perms, then) },
+                    onPreviewKindChanged = {
+                        if (currentTab == 4) updateHeaderForTab(4)
+                    }
+                )
+                tab.setTopHeaderPadding(0)
+                tab.setOnScrollListener { y -> if (currentTab == 4) glassHeader.onScrollChanged(y) }
+                tools = tab
+                tab.view()
+            }
+        }
+        view.visibility = View.GONE
+        tabViews[idx] = view
+        tabContent.addView(view, FrameLayout.LayoutParams(ui.MATCH, ui.MATCH))
+        return view
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -235,9 +276,9 @@ class MainActivity : Activity() {
             val changedTab = requestedTab != currentTab
             select(requestedTab, animate = false)
             if (requestedTab == TAB_HOME) {
-                home.goToday()
+                home?.goToday()
             } else if (requestedTab == TAB_WEATHER && !changedTab) {
-                weather.onShow()
+                weather?.onShow()
             }
         }
     }
@@ -295,23 +336,26 @@ class MainActivity : Activity() {
 
     private fun select(idx: Int, animate: Boolean = true) {
         if (idx == currentTab) return
+        ensureTab(idx)
         currentTab = idx
-        if (idx == TAB_WEATHER) weather.onShow()
-        if (idx == 3) feng.onShow()
+        if (idx == TAB_WEATHER) weather?.onShow()
+        if (idx == 3) feng?.onShow()
         for (i in tabViews.indices) {
             val view = tabViews[i]
-            view.animate().cancel()
-            if (i == idx) {
-                view.visibility = View.VISIBLE
-                if (animate) {
-                    view.alpha = 0f
-                    view.animate().alpha(1f).setDuration(150L).start()
+            if (view != null) {
+                view.animate().cancel()
+                if (i == idx) {
+                    view.visibility = View.VISIBLE
+                    if (animate) {
+                        view.alpha = 0f
+                        view.animate().alpha(1f).setDuration(150L).start()
+                    } else {
+                        view.alpha = 1f
+                    }
                 } else {
+                    view.visibility = View.GONE
                     view.alpha = 1f
                 }
-            } else {
-                view.visibility = View.GONE
-                view.alpha = 1f
             }
 
             val navItem = navItems[i]
@@ -336,11 +380,11 @@ class MainActivity : Activity() {
         }
         updateHeaderForTab(idx)
         val scrollY = when (idx) {
-            0 -> home.currentScrollY()
-            1 -> weather.currentScrollY()
-            2 -> convert.currentScrollY()
-            3 -> feng.currentScrollY()
-            else -> tools.currentScrollY()
+            0 -> home?.currentScrollY() ?: 0
+            1 -> weather?.currentScrollY() ?: 0
+            2 -> convert?.currentScrollY() ?: 0
+            3 -> feng?.currentScrollY() ?: 0
+            else -> tools?.currentScrollY() ?: 0
         }
         glassHeader.onScrollChanged(scrollY)
         if (Build.VERSION.SDK_INT < 35) {
@@ -356,36 +400,39 @@ class MainActivity : Activity() {
                 glassHeader.setSubBar(null)
                 glassHeader.setHeader("Nh\u1EADt Th\u1EDDi")
                 glassHeader.setAction("H\u00F4m nay") {
-                    home.goToday()
+                    home?.goToday()
                 }
             }
             1 -> {
+                val w = weather ?: return
                 glassHeader.setSubBar(null)
-                glassHeader.setHeader(weather.headerTitle(), weather.headerSubtitle()) {
-                    weather.openLocationPicker()
+                glassHeader.setHeader(w.headerTitle(), w.headerSubtitle()) {
+                    w.openLocationPicker()
                 }
-                val actionLabel = if (weather.isLoading()) "\u0110ang t\u1EA3i\u2026" else "L\u00E0m m\u1EDBi"
+                val actionLabel = if (w.isLoading()) "\u0110ang t\u1EA3i\u2026" else "L\u00E0m m\u1EDBi"
                 glassHeader.setAction(actionLabel) {
-                    if (!weather.isLoading()) weather.refreshNow()
+                    if (!w.isLoading()) w.refreshNow()
                 }
             }
             2 -> {
                 glassHeader.setSubBar(null)
                 glassHeader.setHeader("\u0110\u1ED5i ng\u00E0y")
                 glassHeader.setAction("H\u00F4m nay") {
-                    convert.jumpToday()
+                    convert?.jumpToday()
                 }
             }
             3 -> {
-                glassHeader.setHeader("Phong th\u1EE7y", feng.headerSubtitle())
+                val f = feng ?: return
+                glassHeader.setHeader("Phong th\u1EE7y", f.headerSubtitle())
                 glassHeader.setAction(null)
-                glassHeader.setSubBar(feng.subChipBar())
+                glassHeader.setSubBar(f.subChipBar())
             }
             else -> {
+                val t = tools ?: return
                 glassHeader.setSubBar(null)
                 glassHeader.setHeader("Widget Studio")
-                glassHeader.setAction("+ Th\u00EAm ${tools.currentPreviewKind()}", filled = true) {
-                    tools.pinCurrentWidget()
+                glassHeader.setAction("+ Th\u00EAm ${t.currentPreviewKind()}", filled = true) {
+                    t.pinCurrentWidget()
                 }
             }
         }
@@ -396,17 +443,27 @@ class MainActivity : Activity() {
         AppUpdater.onResume(this, ui)
         Reminders.schedule(this)
         Weather.schedule(this)
-        tools.refreshBatteryCard()
-        if (BaseWidget.hasAny(this)) {
-            val appCtx = applicationContext
-            Thread {
-                try {
-                    Renderer.updateAll(appCtx)
-                } catch (_: Throwable) {
-                }
-            }.start()
-        }
+        tools?.refreshBatteryCard()
         val prefs = getSharedPreferences("vnwidget", 0)
+        // Only redraw widgets when date/weather/location signature changed since last render
+        if (BaseWidget.hasAny(this)) {
+            val sig = Renderer.widgetSyncSignature(this)
+            if (sig != prefs.getString("last_render_sig", null)) {
+                resumeSyncTask?.let { mainHandler.removeCallbacks(it) }
+                val appCtx = applicationContext
+                val sync = Runnable {
+                    resumeSyncTask = null
+                    Thread {
+                        try {
+                            Renderer.updateAll(appCtx)
+                        } catch (_: Throwable) {
+                        }
+                    }.start()
+                }
+                resumeSyncTask = sync
+                mainHandler.postDelayed(sync, 700L)
+            }
+        }
         val now = System.currentTimeMillis()
         if (prefs.getBoolean("auto_gps", false) &&
             Gps.hasForeground(this) &&
@@ -423,14 +480,22 @@ class MainActivity : Activity() {
                         } catch (_: Throwable) {
                         }
                         runOnUiThread {
-                            tools.reloadLocation()
-                            weather.reloadLocation()
+                            tools?.reloadLocation()
+                            weather?.reloadLocation()
                         }
                         Renderer.updateAll(appCtx)
                     }.start()
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        startupBgTask?.let { mainHandler.removeCallbacks(it) }
+        startupBgTask = null
+        resumeSyncTask?.let { mainHandler.removeCallbacks(it) }
+        resumeSyncTask = null
+        super.onDestroy()
     }
 
     fun askPermissions(perms: Array<String>, then: () -> Unit) {

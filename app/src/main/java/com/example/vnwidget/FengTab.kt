@@ -133,6 +133,8 @@ class FengTab(
     private val subChipViews = ArrayList<TextView>()
     private val subPanels = ArrayList<LinearLayout>()
     private var activeSub: Int = -1
+    private var termsLoaded: Boolean = false
+    private lateinit var termsToggleBtn: android.widget.Button
     private var prayerSp: Float = 15f
     private var refreshPickList: (() -> Unit)? = null
 
@@ -259,6 +261,9 @@ class FengTab(
             }
         }
         scroll.scrollTo(0, 0)
+        if (idx == 2) {
+            loadTermsIfNeeded()
+        }
     }
 
     fun view(): View = rootWrap
@@ -924,6 +929,20 @@ class FengTab(
         val c = ui.card(root)
         c.addView(ui.tv("24 Ti\u1EBFt Kh\u00ED & L\u1EDDi Khuy\u00EAn Theo M\u00F9a", Type.TITLE, Pal.DARK, true))
 
+        termOut.background = ui.rect(Pal.GREEN_L, Radius.MD, Pal.GREEN_B, 1)
+        termOut.setPadding(ui.dp(Space.MD), ui.dp(Space.MD), ui.dp(Space.MD), ui.dp(Space.MD))
+        ui.put(c, termOut, Space.MD)
+
+        termsToggleBtn = ui.btn("Xem \u0111\u1EE7 24 ti\u1EBFt kh\u00ED", Pal.INDIGO_L, Pal.INDIGO) {}
+        ui.put(c, termsToggleBtn, Space.MD)
+        ui.put(c, termAll, Space.SM)
+    }
+
+    // Defer 3-year solar term astronomy loop until user opens the Terms sub-panel
+    private fun loadTermsIfNeeded() {
+        if (termsLoaded) return
+        termsLoaded = true
+
         val now = LocalDate.now()
         val all = termsAround()
         var cur: Pair<Int, LocalDate>? = null
@@ -945,20 +964,17 @@ class FengTab(
             sb.append("Ti\u1EBFt k\u1EBF ti\u1EBFp: ${Lunar.TERM_NAMES[next.first]} \u2013 ${next.second.dayOfMonth}/${next.second.monthValue}/${next.second.year} (c\u00F2n $days ng\u00E0y)")
         }
         termOut.text = sb.toString()
-        termOut.background = ui.rect(Pal.GREEN_L, Radius.MD, Pal.GREEN_B, 1)
-        termOut.setPadding(ui.dp(Space.MD), ui.dp(Space.MD), ui.dp(Space.MD), ui.dp(Space.MD))
-        ui.put(c, termOut, Space.MD)
 
         var expanded = false
-        val toggleBtn = ui.btn("Xem \u0111\u1EE7 24 ti\u1EBFt kh\u00ED n\u0103m ${now.year}", Pal.INDIGO_L, Pal.INDIGO) {}
-        toggleBtn.setOnClickListener {
+        termsToggleBtn.text = "Xem \u0111\u1EE7 24 ti\u1EBFt kh\u00ED n\u0103m ${now.year}"
+        termsToggleBtn.setOnClickListener {
             expanded = !expanded
             if (!expanded) {
                 termAll.removeAllViews()
-                toggleBtn.text = "Xem \u0111\u1EE7 24 ti\u1EBFt kh\u00ED n\u0103m ${now.year}"
+                termsToggleBtn.text = "Xem \u0111\u1EE7 24 ti\u1EBFt kh\u00ED n\u0103m ${now.year}"
                 return@setOnClickListener
             }
-            toggleBtn.text = "Thu g\u1ECDn danh s\u00E1ch 24 ti\u1EBFt kh\u00ED"
+            termsToggleBtn.text = "Thu g\u1ECDn danh s\u00E1ch 24 ti\u1EBFt kh\u00ED"
             termAll.removeAllViews()
             for (t in Lunar.solarTerms(now.year)) {
                 val dt = LocalDate.of(t[3], t[2], t[1])
@@ -980,8 +996,6 @@ class FengTab(
                 termAll.addView(div, ui.params(ui.MATCH, ui.dp(1)))
             }
         }
-        ui.put(c, toggleBtn, Space.MD)
-        ui.put(c, termAll, Space.SM)
     }
 
     private fun termsAround(): List<Pair<Int, LocalDate>> {

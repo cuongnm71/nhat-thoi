@@ -615,6 +615,18 @@ object Renderer {
         else -> "\uD83D\uDFE4" to "Nguy h\u1EA1i"
     }
 
+    fun widgetSyncSignature(c: Context): String {
+        val p = c.getSharedPreferences("vnwidget", 0)
+        val cal = Calendar.getInstance()
+        val dayKey = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
+        val last = p.getLong("last", 0L)
+        val aLen = p.getString("ajson", null)?.length ?: -1
+        val name = p.getString("name", Weather.DEFAULT_NAME) ?: Weather.DEFAULT_NAME
+        val lat = p.getString("lat", Weather.DEFAULT_LAT) ?: Weather.DEFAULT_LAT
+        val lon = p.getString("lon", Weather.DEFAULT_LON) ?: Weather.DEFAULT_LON
+        return "$dayKey|$last|$aLen|$name|$lat|$lon"
+    }
+
     fun updateAll(c: Context, refreshPreviews: Boolean = false) {
         val mgr = AppWidgetManager.getInstance(c)
         val p = c.getSharedPreferences("vnwidget", 0)
@@ -663,6 +675,7 @@ object Renderer {
                 }
             }
         }
+        p.edit().putString("last_render_sig", widgetSyncSignature(c)).apply()
         if (refreshPreviews) {
             updateSystemPreviews(c)
         }

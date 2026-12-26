@@ -64,6 +64,11 @@ object Weather {
         return REFRESH_MS[idx]
     }
 
+    fun minRefreshAgeMs(prefs: SharedPreferences): Long {
+        val interval = refreshIntervalMs(prefs)
+        return if (interval > 0L) (interval - 60_000L).coerceAtLeast(600_000L) else 600_000L
+    }
+
     const val ACTION_MIDNIGHT = "com.example.vnwidget.MIDNIGHT_REFRESH"
     private const val REFRESH_REQ_CODE = 7002
     private const val MIDNIGHT_REQ_CODE = 7003
@@ -191,8 +196,7 @@ object Weather {
             } catch (_: Throwable) {
             }
         }
-        val interval = refreshIntervalMs(prefs)
-        val minAge = if (interval > 0L) (interval - 60_000L).coerceAtLeast(600_000L) else 600_000L
+        val minAge = minRefreshAgeMs(prefs)
         if (!force && now - prefs.getLong("last", 0L) < minAge) {
             if (includeAir && prefs.getString("ajson", null).isNullOrBlank()) {
                 val lat0 = prefs.getString("lat", DEFAULT_LAT) ?: DEFAULT_LAT
@@ -208,13 +212,24 @@ object Weather {
             ?.let { Gps.fmt(it) } ?: DEFAULT_LAT
         val lon = parseCoord(prefs.getString("lon", DEFAULT_LON), -180.0, 180.0)
             ?.let { Gps.fmt(it) } ?: DEFAULT_LON
+        val wantAir = includeAir || prefs.getBoolean("show_extra", true)
+        val airThread = if (wantAir) {
+            Thread {
+                try {
+                    fetchAir(prefs, lat, lon, shortTimeout)
+                } catch (_: Throwable) {
+                }
+            }.apply { start() }
+        } else {
+            null
+        }
         val url = "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,apparent_temperature,is_day,weather_code,relative_humidity_2m,dew_point_2m,precipitation,wind_speed_10m,wind_direction_10m,uv_index" +
             "&hourly=temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,uv_index,is_day" +
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max,wind_speed_10m_max,wind_direction_10m_dominant" +
             "&timezone=auto&forecast_days=16"
         val conn = URL(url).openConnection() as HttpURLConnection
-        val wxTimeout = if (shortTimeout) 4_000 else 10_000
+        val wxTimeout = if (shortTimeout) 4_000 else 8_000
         conn.connectTimeout = wxTimeout
         conn.readTimeout = wxTimeout
         try {
@@ -232,10 +247,11 @@ object Weather {
         } finally {
             conn.disconnect()
         }
-        if (includeAir || prefs.getBoolean("show_extra", true)) {
+        if (airThread != null) {
+            val airWaitMs = if (shortTimeout) 4_000L else 7_000L
             try {
-                fetchAir(prefs, lat, lon, shortTimeout)
-            } catch (_: Throwable) {
+                airThread.join(airWaitMs)
+            } catch (_: InterruptedException) {
             }
         }
     }
@@ -250,7 +266,7 @@ object Weather {
             "&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide" +
             "&hourly=us_aqi,pm2_5&timezone=auto&forecast_days=7"
         val conn = URL(url).openConnection() as HttpURLConnection
-        val airTimeout = if (shortTimeout) 3_000 else 7_000
+        val airTimeout = if (shortTimeout) 3_000 else 6_000
         conn.connectTimeout = airTimeout
         conn.readTimeout = airTimeout
         try {

@@ -109,7 +109,7 @@ object Type {
 
 class UiDropdown(
     private val ui: Ui,
-    private val options: List<String>,
+    private var options: List<String>,
     private val sheetTitle: String = "",
     private val dotColors: List<Int>? = null,
     private val searchable: Boolean = options.size >= 8
@@ -162,6 +162,16 @@ class UiDropdown(
         if (notify && changed) {
             onItemSelected?.invoke(clamped)
         }
+    }
+
+    fun setOptions(newOptions: List<String>, selectedIndex: Int = 0) {
+        options = newOptions
+        selectedItemPosition = if (newOptions.isEmpty()) {
+            0
+        } else {
+            selectedIndex.coerceIn(0, newOptions.lastIndex)
+        }
+        refreshDisplay()
     }
 
     fun selectedText(): String = options.getOrElse(selectedItemPosition) { "" }
