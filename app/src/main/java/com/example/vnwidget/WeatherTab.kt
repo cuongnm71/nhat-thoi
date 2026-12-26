@@ -346,7 +346,6 @@ class WeatherTab(
         for ((idx, pair) in labels.withIndex()) {
             val tv = ui.tv(pair.second, Type.CAPTION, Pal.SUB, bold = true, center = true).apply {
                 gravity = Gravity.CENTER
-                minimumHeight = ui.dp(34)
                 setPadding(ui.dp(Space.MD), ui.dp(6), ui.dp(Space.MD), ui.dp(6))
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END

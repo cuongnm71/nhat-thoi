@@ -25,7 +25,6 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.RemoteViews
-import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.max
@@ -182,10 +181,13 @@ object Renderer {
         return Color.rgb(r, g, b)
     }
 
-    private fun layoutFor(kind: String): Int = when (kind) {
-        "4x2" -> R.layout.widget_4x2
-        "4x1" -> R.layout.widget_4x1
-        else -> R.layout.widget_2x1
+    private val updateLock = Any()
+    private val measurePaintLocal = ThreadLocal.withInitial { Paint(Paint.ANTI_ALIAS_FLAG) }
+
+    private fun layoutFor(kind: String, withFx: Boolean): Int = when (kind) {
+        "4x2" -> if (withFx) R.layout.widget_4x2 else R.layout.widget_4x2_nofx
+        "4x1" -> if (withFx) R.layout.widget_4x1 else R.layout.widget_4x1_nofx
+        else -> if (withFx) R.layout.widget_2x1 else R.layout.widget_2x1_nofx
     }
 
     fun bgSize(kind: String): Triple<Int, Int, Float> = when (kind) {
@@ -211,7 +213,7 @@ object Renderer {
         dens: Float,
         emojiBufferDp: Float = 0f
     ): Float {
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val paint = measurePaintLocal.get()!!.apply {
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             textSize = dpSize.coerceAtLeast(7f) * dens
         }
@@ -227,7 +229,7 @@ object Renderer {
         dens: Float
     ): Float {
         if (text.isEmpty()) return 0f
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val paint = measurePaintLocal.get()!!.apply {
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             textSize = dpSize.coerceAtLeast(7f) * dens
         }
@@ -370,7 +372,7 @@ object Renderer {
             max(1f, max(w, h) * 0.56f),
             intArrayOf(
                 withAlpha(Color.WHITE, (48f * intensity * sheenScale).toInt()),
-                withAlpha(Color.parseColor("#E0F2FE"), (16f * intensity * sheenScale).toInt()),
+                withAlpha(Pal.SKY_100, (16f * intensity * sheenScale).toInt()),
                 Color.TRANSPARENT
             ),
             floatArrayOf(0f, 0.50f, 1f),
@@ -444,9 +446,9 @@ object Renderer {
                     hairP.shader = LinearGradient(
                         rect.left, rect.top, rect.right, rect.bottom,
                         intArrayOf(
-                            withAlpha(Color.parseColor("#0F172A"), 36),
-                            withAlpha(Color.parseColor("#0F172A"), 48),
-                            withAlpha(Color.parseColor("#0F172A"), 64)
+                            withAlpha(Pal.DARK, 36),
+                            withAlpha(Pal.DARK, 48),
+                            withAlpha(Pal.DARK, 64)
                         ),
                         floatArrayOf(0f, 0.55f, 1f),
                         Shader.TileMode.CLAMP
@@ -584,7 +586,7 @@ object Renderer {
             val sepP = Paint(Paint.ANTI_ALIAS_FLAG)
             sepP.style = Paint.Style.STROKE
             sepP.strokeWidth = strokeW
-            sepP.color = withAlpha(Color.parseColor("#0F172A"), 34)
+            sepP.color = withAlpha(Pal.DARK, 34)
             cv.drawRoundRect(inset, rIn, rIn, sepP)
         }
 
@@ -615,69 +617,133 @@ object Renderer {
         else -> "\uD83D\uDFE4" to "Nguy h\u1EA1i"
     }
 
-    fun widgetSyncSignature(c: Context): String {
-        val p = c.getSharedPreferences("vnwidget", 0)
+    fun widgetSyncSignature(
+        c: Context,
+        p: SharedPreferences = c.getSharedPreferences("vnwidget", 0)
+    ): String {
         val cal = Calendar.getInstance()
         val dayKey = cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
         val last = p.getLong("last", 0L)
-        val aLen = p.getString("ajson", null)?.length ?: -1
+        val aHash = if (p.contains("ajson_hash")) {
+            p.getInt("ajson_hash", -1)
+        } else {
+            p.getString("ajson", null)?.hashCode() ?: -1
+        }
         val name = p.getString("name", Weather.DEFAULT_NAME) ?: Weather.DEFAULT_NAME
         val lat = p.getString("lat", Weather.DEFAULT_LAT) ?: Weather.DEFAULT_LAT
         val lon = p.getString("lon", Weather.DEFAULT_LON) ?: Weather.DEFAULT_LON
-        return "$dayKey|$last|$aLen|$name|$lat|$lon"
+        return "$dayKey|$last|$aHash|$name|$lat|$lon"
+    }
+
+    private fun previewSyncSignature(
+        c: Context,
+        p: SharedPreferences,
+        opts: PreviewOptions
+    ): String {
+        val base = widgetSyncSignature(c, p)
+        val ver = AppUpdater.currentVersionName(c)
+        val optHash = listOf(
+            opts.style,
+            opts.accIdx,
+            opts.h24,
+            opts.showLunar,
+            opts.showWeek,
+            opts.showExtra
+        ).hashCode()
+        return "$base|$ver|$optHash"
     }
 
     fun updateAll(c: Context, refreshPreviews: Boolean = false) {
-        val mgr = AppWidgetManager.getInstance(c)
-        val p = c.getSharedPreferences("vnwidget", 0)
-        for (t in TARGETS) {
-            val ids = mgr.getAppWidgetIds(ComponentName(c, t.cls))
-            for (wid in ids) {
-                val opts = mgr.getAppWidgetOptions(wid)
-                val validSizes: List<SizeF> = if (Build.VERSION.SDK_INT >= 31) {
-                    val raw = if (Build.VERSION.SDK_INT >= 33) {
-                        opts.getParcelableArrayList(
-                            AppWidgetManager.OPTION_APPWIDGET_SIZES,
-                            SizeF::class.java
-                        )
-                    } else {
-                        @Suppress("DEPRECATION")
-                        opts.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
-                    }
-                    raw?.filter { it.width > 0f && it.height > 0f }?.distinct()?.take(16).orEmpty()
-                } else {
-                    emptyList()
-                }
-
-                var updated = false
-                if (Build.VERSION.SDK_INT >= 31 && validSizes.isNotEmpty()) {
-                    try {
-                        val mapped = validSizes.associateWith { sz ->
-                            val w = sz.width.toInt()
-                            val h = sz.height.toInt()
-                            val kind = kindFor(p, w, h, t.kind)
-                            build(c, layoutFor(kind), kind, w, h)
+        synchronized(updateLock) {
+            val mgr = AppWidgetManager.getInstance(c)
+            val p = c.getSharedPreferences("vnwidget", 0)
+            val opts = defaultPreviewOptions(p)
+            val hasWjson = !p.getString("wjson", null).isNullOrBlank()
+            val snap = WeatherData.load(p)
+            val withFx = opts.fxOn
+            for (t in TARGETS) {
+                val ids = mgr.getAppWidgetIds(ComponentName(c, t.cls))
+                for (wid in ids) {
+                    val optsBundle = mgr.getAppWidgetOptions(wid)
+                    val validSizes: List<SizeF> = if (Build.VERSION.SDK_INT >= 31) {
+                        val raw = if (Build.VERSION.SDK_INT >= 33) {
+                            optsBundle.getParcelableArrayList(
+                                AppWidgetManager.OPTION_APPWIDGET_SIZES,
+                                SizeF::class.java
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            optsBundle.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES)
                         }
-                        mgr.updateAppWidget(wid, RemoteViews(mapped))
-                        updated = true
-                    } catch (_: Throwable) {
-                        // Fall back to single-size update when an OEM launcher rejects multi-size RemoteViews
+                        raw?.filter { it.width > 0f && it.height > 0f }
+                            ?.distinctBy { (it.width / 10f).toInt() to (it.height / 10f).toInt() }
+                            ?.take(8)
+                            .orEmpty()
+                    } else {
+                        emptyList()
                     }
-                }
-                if (!updated) {
-                    try {
-                        val minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
-                        val maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
-                        val kind = kindFor(p, minW, maxH, t.kind)
-                        mgr.updateAppWidget(wid, build(c, layoutFor(kind), kind, minW, maxH))
-                    } catch (_: Throwable) {
+
+                    var updated = false
+                    if (Build.VERSION.SDK_INT >= 31 && validSizes.isNotEmpty()) {
+                        try {
+                            val mapped = validSizes.associateWith { sz ->
+                                val w = sz.width.toInt()
+                                val h = sz.height.toInt()
+                                val kind = kindFor(p, w, h, t.kind)
+                                buildInternal(
+                                    c,
+                                    layoutFor(kind, withFx),
+                                    kind,
+                                    opts,
+                                    isPreview = false,
+                                    previewW = 0,
+                                    previewH = 0,
+                                    availW = w,
+                                    availH = h,
+                                    isPinPreview = false,
+                                    withFx = withFx,
+                                    snap = snap,
+                                    hasWjson = hasWjson
+                                )
+                            }
+                            mgr.updateAppWidget(wid, RemoteViews(mapped))
+                            updated = true
+                        } catch (_: Throwable) {
+                            // Fall back to single-size update when an OEM launcher rejects multi-size RemoteViews
+                        }
+                    }
+                    if (!updated) {
+                        try {
+                            val minW = optsBundle.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)
+                            val maxH = optsBundle.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)
+                            val kind = kindFor(p, minW, maxH, t.kind)
+                            mgr.updateAppWidget(
+                                wid,
+                                buildInternal(
+                                    c,
+                                    layoutFor(kind, withFx),
+                                    kind,
+                                    opts,
+                                    isPreview = false,
+                                    previewW = 0,
+                                    previewH = 0,
+                                    availW = minW,
+                                    availH = maxH,
+                                    isPinPreview = false,
+                                    withFx = withFx,
+                                    snap = snap,
+                                    hasWjson = hasWjson
+                                )
+                            )
+                        } catch (_: Throwable) {
+                        }
                     }
                 }
             }
-        }
-        p.edit().putString("last_render_sig", widgetSyncSignature(c)).apply()
-        if (refreshPreviews) {
-            updateSystemPreviews(c)
+            p.edit().putString("last_render_sig", widgetSyncSignature(c, p)).apply()
+            if (refreshPreviews) {
+                updateSystemPreviewsInternal(c, force = true, opts = opts, snap = snap, hasWjson = hasWjson, prefs = p)
+            }
         }
     }
 
@@ -697,17 +763,24 @@ object Renderer {
 
     fun build(c: Context, layout: Int, kind: String, availW: Int = 0, availH: Int = 0): RemoteViews {
         val p = c.getSharedPreferences("vnwidget", 0)
+        val opts = defaultPreviewOptions(p)
+        val hasWjson = !p.getString("wjson", null).isNullOrBlank()
+        val snap = WeatherData.load(p)
+        val withFx = opts.fxOn && layout == layoutFor(kind, true)
         return buildInternal(
             c,
             layout,
             kind,
-            defaultPreviewOptions(p),
+            opts,
             isPreview = false,
             previewW = 0,
             previewH = 0,
             availW = availW,
             availH = availH,
-            isPinPreview = false
+            isPinPreview = false,
+            withFx = withFx,
+            snap = snap,
+            hasWjson = hasWjson
         )
     }
 
@@ -718,6 +791,8 @@ object Renderer {
     ): RemoteViews {
         val p = c.getSharedPreferences("vnwidget", 0)
         val opts = optsOverride ?: defaultPreviewOptions(p)
+        val hasWjson = !p.getString("wjson", null).isNullOrBlank()
+        val snap = WeatherData.load(p)
         val (wDp, hDp) = when (kind) {
             "4x2" -> Pair(336, 176)
             "4x1" -> Pair(336, 82)
@@ -725,7 +800,7 @@ object Renderer {
         }
         return buildInternal(
             c,
-            layoutFor(kind),
+            layoutFor(kind, withFx = false),
             kind,
             opts,
             isPreview = false,
@@ -733,22 +808,68 @@ object Renderer {
             previewH = 0,
             availW = wDp,
             availH = hDp,
-            isPinPreview = true
+            isPinPreview = true,
+            withFx = false,
+            snap = snap,
+            hasWjson = hasWjson
         )
     }
 
-    fun updateSystemPreviews(c: Context) {
+    fun updateSystemPreviews(c: Context, force: Boolean = false) {
         if (Build.VERSION.SDK_INT < 35) return
+        val p = c.getSharedPreferences("vnwidget", 0)
+        val opts = defaultPreviewOptions(p)
+        val hasWjson = !p.getString("wjson", null).isNullOrBlank()
+        val snap = WeatherData.load(p)
+        updateSystemPreviewsInternal(c, force, opts, snap, hasWjson, p)
+    }
+
+    private fun updateSystemPreviewsInternal(
+        c: Context,
+        force: Boolean,
+        opts: PreviewOptions,
+        snap: WeatherSnapshot?,
+        hasWjson: Boolean,
+        prefs: SharedPreferences
+    ) {
+        if (Build.VERSION.SDK_INT < 35) return
+        val sig = previewSyncSignature(c, prefs, opts)
+        if (!force && sig == prefs.getString("last_preview_sig", null)) return
         val mgr = AppWidgetManager.getInstance(c)
+        var allOk = true
         for (t in TARGETS) {
             try {
+                val (wDp, hDp) = when (t.kind) {
+                    "4x2" -> Pair(336, 176)
+                    "4x1" -> Pair(336, 82)
+                    else -> Pair(170, 82)
+                }
+                val rv = buildInternal(
+                    c,
+                    layoutFor(t.kind, withFx = false),
+                    t.kind,
+                    opts,
+                    isPreview = false,
+                    previewW = 0,
+                    previewH = 0,
+                    availW = wDp,
+                    availH = hDp,
+                    isPinPreview = true,
+                    withFx = false,
+                    snap = snap,
+                    hasWjson = hasWjson
+                )
                 mgr.setWidgetPreview(
                     ComponentName(c, t.cls),
                     AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
-                    buildPinPreview(c, t.kind)
+                    rv
                 )
             } catch (_: Throwable) {
+                allOk = false
             }
+        }
+        if (allOk) {
+            prefs.edit().putString("last_preview_sig", sig).apply()
         }
     }
 
@@ -760,13 +881,15 @@ object Renderer {
         widthPx: Int,
         heightPx: Int
     ): View {
-        val layout = layoutFor(kind)
+        val p = c.getSharedPreferences("vnwidget", 0)
+        val hasWjson = !p.getString("wjson", null).isNullOrBlank()
+        val snap = WeatherData.load(p)
         val dens = c.resources.displayMetrics.density
         val availWDp = if (widthPx > 0 && dens > 0f) (widthPx / dens).toInt() else 0
         val availHDp = if (heightPx > 0 && dens > 0f) (heightPx / dens).toInt() else 0
         val rv = buildInternal(
             c,
-            layout,
+            layoutFor(kind, withFx = false),
             kind,
             opts,
             isPreview = true,
@@ -774,7 +897,10 @@ object Renderer {
             previewH = heightPx,
             availW = availWDp,
             availH = availHDp,
-            isPinPreview = false
+            isPinPreview = false,
+            withFx = false,
+            snap = snap,
+            hasWjson = hasWjson
         )
         val view = rv.apply(c, parent)
         view.setBackgroundColor(Color.TRANSPARENT)
@@ -786,7 +912,7 @@ object Renderer {
         val fxKind = if (!opts.fxOn) {
             "none"
         } else {
-            opts.fxKindOverride ?: Fx.kindFromPrefs(c.getSharedPreferences("vnwidget", 0))
+            opts.fxKindOverride ?: snap?.let { Fx.kindForCode(it.weatherCode) } ?: "none"
         }
         val fxBox = view.findViewById<FrameLayout>(R.id.fx_box)
         if (fxBox != null && fxKind != "none") {
@@ -825,9 +951,9 @@ object Renderer {
         if (st.opacity >= 25 || st.borderStyle == 2) {
             view.elevation = if (st.borderStyle == 2) 7f * dens else 4f * dens
             if (Build.VERSION.SDK_INT >= 28) {
-                val shadowCol = if (st.borderStyle == 2) "#380F172A" else "#330F172A"
-                view.outlineAmbientShadowColor = Color.parseColor(shadowCol)
-                view.outlineSpotShadowColor = Color.parseColor(shadowCol)
+                val shadowCol = if (st.borderStyle == 2) Pal.SHADOW_GLASS else Pal.SHADOW_FLAT
+                view.outlineAmbientShadowColor = shadowCol
+                view.outlineSpotShadowColor = shadowCol
             }
         } else {
             view.elevation = 0f
@@ -845,12 +971,14 @@ object Renderer {
         previewH: Int,
         availW: Int,
         availH: Int,
-        isPinPreview: Boolean
+        isPinPreview: Boolean,
+        withFx: Boolean,
+        snap: WeatherSnapshot?,
+        hasWjson: Boolean
     ): RemoteViews {
         val useFallback = isPreview || isPinPreview
         val rv = RemoteViews(c.packageName, layout)
         val cal = Calendar.getInstance()
-        val p = c.getSharedPreferences("vnwidget", 0)
         val isTall = kind == "4x2"
         val dens = c.resources.displayMetrics.density
 
@@ -865,7 +993,7 @@ object Renderer {
         val subCol = withAlpha(textCol, 190)
         val sc = st.scale.toFloat() / 100f
         val accRes = ACC[opts.accIdx.coerceIn(0, ACC.size - 1)]
-        val sunCol = Color.parseColor("#DC2626")
+        val sunCol = Pal.RED_600
 
         fun vis(viewId: Int, show: Boolean) {
             rv.setViewVisibility(viewId, if (show) View.VISIBLE else View.GONE)
@@ -893,96 +1021,57 @@ object Renderer {
         val lunar = Lunar.convert(day, month, year)
         val dow = cal.get(Calendar.DAY_OF_WEEK)
 
-        val wjson = p.getString("wjson", null)
-        var wRoot: JSONObject? = null
-        var wDaily: JSONObject? = null
-        val dailyIndex = HashMap<String, Int>()
-        if (wjson != null) {
-            try {
-                val r = JSONObject(wjson)
-                wRoot = r
-                val dObj = r.optJSONObject("daily")
-                wDaily = dObj
-                val times = dObj?.optJSONArray("time")
-                if (times != null) {
-                    for (k in 0 until times.length()) {
-                        dailyIndex[times.optString(k)] = k
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-
+        val dailyByIso = snap?.daily?.associateBy { it.isoDate }.orEmpty()
         val rawLocName = opts.locName.ifBlank { Weather.DEFAULT_NAME }.trim()
         val locShort = if (rawLocName.length > 16) rawLocName.take(15) + "\u2026" else rawLocName
 
-        val ajson = p.getString("ajson", null)
         var aqiShort = ""
         var aqiBrief = ""
-        if (ajson != null) {
-            try {
-                val acur = JSONObject(ajson).getJSONObject("current")
-                val usAqi = acur.optDouble("us_aqi", -1.0)
-                val pm25 = acur.optDouble("pm2_5", -1.0)
-                if (usAqi >= 0.0) {
-                    val aqiInt = usAqi.roundToLong().toInt()
-                    val (aqiDot, shortLbl) = aqiBadge(aqiInt)
-                    aqiBrief = "$aqiDot AQI $aqiInt \u2022 $shortLbl"
-                    aqiShort = if (pm25 >= 0.0 && effW >= 305) {
-                        "$aqiBrief \u2022 PM2.5 ${pm25.roundToLong()}"
-                    } else {
-                        aqiBrief
-                    }
-                }
-            } catch (_: Exception) {
+        val usAqi = snap?.air?.usAqi
+        val pm25 = snap?.air?.pm25
+        if (usAqi != null && usAqi >= 0) {
+            val (aqiDot, shortLbl) = aqiBadge(usAqi)
+            aqiBrief = "$aqiDot AQI $usAqi \u2022 $shortLbl"
+            aqiShort = if (pm25 != null && pm25 >= 0.0 && effW >= 305) {
+                "$aqiBrief \u2022 PM2.5 ${pm25.roundToLong()}"
+            } else {
+                aqiBrief
             }
         }
 
         var wIconRes = 0
         var wTempTxt = ""
-        var wDescTxt: String
+        val wDescTxt: String
         var wLocTxt = "\uD83D\uDCCD $locShort"
         var extraLine1 = ""
         var extraLine2 = ""
         var humShort = ""
 
-        if (wjson != null) {
-            try {
-                val root = wRoot ?: JSONObject(wjson)
-                val cur = root.getJSONObject("current")
-                val daily = wDaily ?: root.getJSONObject("daily")
-                val apiTime = cur.optString("time", "")
-                val todayKey = if (apiTime.length >= 10) apiTime.substring(0, 10) else isoDate(cal)
-                val todayIdx = dailyIndex[todayKey] ?: 0
-                val code = cur.getInt("weather_code")
-                val pop0 = daily.optJSONArray("precipitation_probability_max")?.optInt(todayIdx) ?: 0
+        if (snap != null) {
+            val pop0 = snap.precipTodayProb ?: 0
+            wIconRes = Weather.iconRes(snap.weatherCode, snap.isDay)
+            wTempTxt = "${snap.temp.roundToLong()}\u00B0"
+            wDescTxt = "${Weather.desc(snap.weatherCode)} \u2022 \uD83D\uDCA7$pop0%"
 
-                val isDay = cur.optInt("is_day", 1) == 1
-                wIconRes = Weather.iconRes(code, isDay)
-                wTempTxt = "${cur.getDouble("temperature_2m").roundToLong()}\u00B0"
-                wDescTxt = "${Weather.desc(code)} \u2022 \uD83D\uDCA7$pop0%"
-
-                val hum = cur.optDouble("relative_humidity_2m", -999.0)
-                val wind = cur.optDouble("wind_speed_10m", -999.0)
-                val uv = daily.optJSONArray("uv_index_max")?.optDouble(todayIdx, -999.0) ?: -999.0
-
-                wLocTxt = if (uv > -900.0) {
-                    "\uD83D\uDCCD $locShort \u2022 UV ${uv.roundToLong()}"
-                } else {
-                    "\uD83D\uDCCD $locShort"
-                }
-
-                val line1 = ArrayList<String>()
-                if (hum > -900.0) {
-                    humShort = "\u1EA8m ${hum.roundToLong()}%"
-                    line1.add(humShort)
-                }
-                if (wind > -900.0) line1.add("Gi\u00F3 ${wind.roundToLong()} km/h")
-                extraLine1 = line1.joinToString(" \u2022 ")
-                extraLine2 = aqiShort
-            } catch (_: Exception) {
-                wDescTxt = "L\u1ED7i d\u1EEF li\u1EC7u th\u1EDDi ti\u1EBFt"
+            val uv = snap.uvTodayMax
+            wLocTxt = if (uv != null) {
+                "\uD83D\uDCCD $locShort \u2022 UV ${uv.roundToLong()}"
+            } else {
+                "\uD83D\uDCCD $locShort"
             }
+
+            val line1 = ArrayList<String>(2)
+            snap.humidity?.let { hum ->
+                humShort = "\u1EA8m ${hum.roundToLong()}%"
+                line1.add(humShort)
+            }
+            snap.windSpeed?.let { wind ->
+                line1.add("Gi\u00F3 ${wind.roundToLong()} km/h")
+            }
+            extraLine1 = line1.joinToString(" \u2022 ")
+            extraLine2 = aqiShort
+        } else if (hasWjson) {
+            wDescTxt = "L\u1ED7i d\u1EEF li\u1EC7u th\u1EDDi ti\u1EBFt"
         } else if (useFallback) {
             wIconRes = R.drawable.ic_wx_partly
             wTempTxt = "19\u00B0"
@@ -1009,9 +1098,9 @@ object Renderer {
             }
         }
         var hasWeekWeather = useFallback
-        if (!hasWeekWeather && wDaily != null) {
+        if (!hasWeekWeather && dailyByIso.isNotEmpty()) {
             for (dCal in weekDays) {
-                if (dailyIndex.containsKey(isoDate(dCal))) {
+                if (dailyByIso.containsKey(isoDate(dCal))) {
                     hasWeekWeather = true
                     break
                 }
@@ -1369,29 +1458,16 @@ object Renderer {
                     t(wId, wCol, weekTextDp)
                     t(dId, dCol, weekTextDp)
 
-                    val dIdx = dailyIndex[isoDate(dCal)]
-                    if (wDaily != null && dIdx != null) {
-                        val codes = wDaily.optJSONArray("weather_code")
-                        val mins = wDaily.optJSONArray("temperature_2m_min")
-                        val maxs = wDaily.optJSONArray("temperature_2m_max")
-                        if (codes != null && dIdx < codes.length() && !codes.isNull(dIdx)) {
-                            rv.setImageViewResource(lId, Weather.iconRes(codes.getInt(dIdx)))
-                            setIconSize(lId, weekIconDp)
-                            vis(lId, true)
-                        } else {
-                            vis(lId, false)
-                        }
-                        if (mins != null && maxs != null && dIdx < mins.length() && dIdx < maxs.length() &&
-                            !mins.isNull(dIdx) && !maxs.isNull(dIdx)
-                        ) {
-                            val dLo = mins.getDouble(dIdx).roundToLong()
-                            val dHi = maxs.getDouble(dIdx).roundToLong()
-                            rv.setTextViewText(tId, "$dLo-$dHi\u00B0")
-                            t(tId, tCol, weekTextDp)
-                            vis(tId, true)
-                        } else {
-                            vis(tId, false)
-                        }
+                    val dp = dailyByIso[isoDate(dCal)]
+                    if (dp != null) {
+                        rv.setImageViewResource(lId, Weather.iconRes(dp.weatherCode))
+                        setIconSize(lId, weekIconDp)
+                        vis(lId, true)
+                        val dLo = dp.tempMin.roundToLong()
+                        val dHi = dp.tempMax.roundToLong()
+                        rv.setTextViewText(tId, "$dLo-$dHi\u00B0")
+                        t(tId, tCol, weekTextDp)
+                        vis(tId, true)
                     } else if (useFallback) {
                         rv.setImageViewResource(lId, Weather.iconRes(fallbackWeekCodes[i]))
                         setIconSize(lId, weekIconDp)
@@ -1468,13 +1544,10 @@ object Renderer {
             rv.setTextViewText(R.id.w_extra, extraText)
         }
 
-        if (isPreview || isPinPreview) {
-            for (k in Fx.KINDS) {
-                FX_FLIPPER_IDS[k]?.let { vis(it, false) }
-            }
+        if (!withFx) {
             rv.setViewPadding(R.id.fx_box, 0, 0, 0, 0)
         } else {
-            val fxKind = if (opts.fxOn) Fx.kindFromPrefs(p) else "none"
+            val fxKind = snap?.let { Fx.kindForCode(it.weatherCode) } ?: "none"
             for (k in Fx.KINDS) {
                 FX_FLIPPER_IDS[k]?.let { vis(it, k == fxKind) }
             }

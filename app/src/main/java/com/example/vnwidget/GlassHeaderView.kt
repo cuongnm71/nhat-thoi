@@ -94,7 +94,7 @@ class GlassHeaderView(private val ui: Ui) : LinearLayout(ui.ctx) {
         if (label.isNullOrBlank() || onClick == null) return
         val bg = if (filled) Pal.INDIGO else Pal.INDIGO_L
         val fg = if (filled) Color.WHITE else Pal.ON_PRIMARY_CONTAINER
-        val rippleCol = if (filled) Color.parseColor("#3DFFFFFF") else Pal.INDIGO_15
+        val rippleCol = if (filled) Pal.RIPPLE_LIGHT else Pal.INDIGO_15
         val btn = ui.tv(label, Type.CAPTION, fg, bold = true, center = true).apply {
             gravity = Gravity.CENTER
             maxLines = 1

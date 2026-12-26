@@ -15,12 +15,15 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Calendar
+import java.util.concurrent.atomic.AtomicLong
 
 object Weather {
     const val PREFS = "vnwidget"
     const val DEFAULT_NAME = "H\u00E0 N\u1ED9i"
     const val DEFAULT_LAT = "20.9630"
     const val DEFAULT_LON = "105.8327"
+    private val prefsWriteLock = Any()
+    private val fetchGen = AtomicLong(0L)
 
     fun parseCoord(raw: String?, min: Double, max: Double): Double? {
         val norm = raw?.trim()?.replace(',', '.') ?: return null
@@ -106,22 +109,55 @@ object Weather {
         return cal.timeInMillis
     }
 
-    fun scheduleMidnight(c: Context) {
+    private fun hasPendingAlarm(c: Context, reqCode: Int, action: String?): Boolean {
+        val i = Intent(c, WidgetRefreshReceiver::class.java)
+        if (action != null) i.action = action
+        return PendingIntent.getBroadcast(
+            c,
+            reqCode,
+            i,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) != null
+    }
+
+    private fun todayKey(): Int {
+        val cal = Calendar.getInstance()
+        return cal.get(Calendar.YEAR) * 1000 + cal.get(Calendar.DAY_OF_YEAR)
+    }
+
+    fun scheduleMidnight(
+        c: Context,
+        hasWidgets: Boolean = BaseWidget.hasAny(c),
+        forceReset: Boolean = false
+    ) {
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!hasWidgets) {
+            am.cancel(midnightPendingIntent(c))
+            prefs.edit().remove("last_midnight_day").apply()
+            return
+        }
+        val dayKey = todayKey()
+        if (!forceReset &&
+            prefs.getInt("last_midnight_day", -1) == dayKey &&
+            hasPendingAlarm(c, MIDNIGHT_REQ_CODE, ACTION_MIDNIGHT)
+        ) {
+            return
+        }
         val pi = midnightPendingIntent(c)
         am.cancel(pi)
-        if (!BaseWidget.hasAny(c)) return
         val triggerAt = nextMidnightMs()
         if (Build.VERSION.SDK_INT >= 31 && am.canScheduleExactAlarms()) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
         } else {
             am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
         }
+        prefs.edit().putInt("last_midnight_day", dayKey).apply()
     }
 
-    fun scheduleJob(c: Context) {
+    fun scheduleJob(c: Context, hasWidgets: Boolean = BaseWidget.hasAny(c)) {
         val js = c.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler ?: return
-        if (!BaseWidget.hasAny(c)) {
+        if (!hasWidgets) {
             js.cancel(SYNC_JOB_ID)
             return
         }
@@ -141,26 +177,43 @@ object Weather {
         }
     }
 
-    fun schedule(c: Context) {
+    fun schedule(
+        c: Context,
+        hasWidgets: Boolean = BaseWidget.hasAny(c),
+        forceReset: Boolean = false
+    ) {
         val prefs = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val pi = refreshPendingIntent(c)
-        am.cancel(pi)
-        if (!BaseWidget.hasAny(c)) {
-            scheduleMidnight(c)
-            scheduleJob(c)
+        if (!hasWidgets) {
+            am.cancel(refreshPendingIntent(c))
+            prefs.edit().remove("last_sched_interval").apply()
+            scheduleMidnight(c, hasWidgets = false, forceReset = forceReset)
+            scheduleJob(c, hasWidgets = false)
             return
         }
         val interval = refreshIntervalMs(prefs)
-        if (interval > 0L) {
+        if (interval <= 0L) {
+            if (forceReset || hasPendingAlarm(c, REFRESH_REQ_CODE, null)) {
+                am.cancel(refreshPendingIntent(c))
+            }
+            if (prefs.getLong("last_sched_interval", -1L) != 0L) {
+                prefs.edit().putLong("last_sched_interval", 0L).apply()
+            }
+        } else if (forceReset ||
+            prefs.getLong("last_sched_interval", -1L) != interval ||
+            !hasPendingAlarm(c, REFRESH_REQ_CODE, null)
+        ) {
+            val pi = refreshPendingIntent(c)
+            am.cancel(pi)
             am.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
                 SystemClock.elapsedRealtime() + interval,
                 pi
             )
+            prefs.edit().putLong("last_sched_interval", interval).apply()
         }
-        scheduleMidnight(c)
-        scheduleJob(c)
+        scheduleMidnight(c, hasWidgets = true, forceReset = forceReset)
+        scheduleJob(c, hasWidgets = true)
     }
 
     data class PlaceResult(
@@ -177,6 +230,14 @@ object Weather {
             if (country.isNotBlank()) parts.add(country)
             return parts.joinToString(", ")
         }
+    }
+
+    private fun coordsMatch(prefs: SharedPreferences, reqLat: String, reqLon: String): Boolean {
+        val curLat = parseCoord(prefs.getString("lat", DEFAULT_LAT), -90.0, 90.0)
+            ?.let { Gps.fmt(it) } ?: DEFAULT_LAT
+        val curLon = parseCoord(prefs.getString("lon", DEFAULT_LON), -180.0, 180.0)
+            ?.let { Gps.fmt(it) } ?: DEFAULT_LON
+        return curLat == reqLat && curLon == reqLon
     }
 
     fun fetch(
@@ -196,27 +257,27 @@ object Weather {
             } catch (_: Throwable) {
             }
         }
+        val lat = parseCoord(prefs.getString("lat", DEFAULT_LAT), -90.0, 90.0)
+            ?.let { Gps.fmt(it) } ?: DEFAULT_LAT
+        val lon = parseCoord(prefs.getString("lon", DEFAULT_LON), -180.0, 180.0)
+            ?.let { Gps.fmt(it) } ?: DEFAULT_LON
         val minAge = minRefreshAgeMs(prefs)
         if (!force && now - prefs.getLong("last", 0L) < minAge) {
             if (includeAir && prefs.getString("ajson", null).isNullOrBlank()) {
-                val lat0 = prefs.getString("lat", DEFAULT_LAT) ?: DEFAULT_LAT
-                val lon0 = prefs.getString("lon", DEFAULT_LON) ?: DEFAULT_LON
+                val gen = fetchGen.get()
                 try {
-                    fetchAir(prefs, lat0, lon0, shortTimeout)
+                    fetchAir(prefs, lat, lon, gen, shortTimeout)
                 } catch (_: Throwable) {
                 }
             }
             return
         }
-        val lat = parseCoord(prefs.getString("lat", DEFAULT_LAT), -90.0, 90.0)
-            ?.let { Gps.fmt(it) } ?: DEFAULT_LAT
-        val lon = parseCoord(prefs.getString("lon", DEFAULT_LON), -180.0, 180.0)
-            ?.let { Gps.fmt(it) } ?: DEFAULT_LON
+        val myGen = fetchGen.incrementAndGet()
         val wantAir = includeAir || prefs.getBoolean("show_extra", true)
         val airThread = if (wantAir) {
             Thread {
                 try {
-                    fetchAir(prefs, lat, lon, shortTimeout)
+                    fetchAir(prefs, lat, lon, myGen, shortTimeout)
                 } catch (_: Throwable) {
                 }
             }.apply { start() }
@@ -236,14 +297,19 @@ object Weather {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) {
                 throw IllegalStateException("HTTP ${conn.responseCode}")
             }
-            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
+            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             if (!isValidJsonBody(body)) {
                 throw IllegalStateException("Invalid weather JSON")
             }
-            prefs.edit()
-                .putString("wjson", body)
-                .putLong("last", now)
-                .apply()
+            val savedAt = System.currentTimeMillis()
+            synchronized(prefsWriteLock) {
+                if (myGen >= fetchGen.get() && coordsMatch(prefs, lat, lon)) {
+                    prefs.edit()
+                        .putString("wjson", body)
+                        .putLong("last", savedAt)
+                        .apply()
+                }
+            }
         } finally {
             conn.disconnect()
         }
@@ -260,6 +326,7 @@ object Weather {
         prefs: SharedPreferences,
         lat: String,
         lon: String,
+        myGen: Long,
         shortTimeout: Boolean = false
     ) {
         val url = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=$lat&longitude=$lon" +
@@ -271,11 +338,18 @@ object Weather {
         conn.readTimeout = airTimeout
         try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return
-            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
+            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             if (!isValidJsonBody(body)) return
-            prefs.edit()
-                .putString("ajson", body)
-                .apply()
+            val savedAt = System.currentTimeMillis()
+            synchronized(prefsWriteLock) {
+                if (myGen >= fetchGen.get() && coordsMatch(prefs, lat, lon)) {
+                    prefs.edit()
+                        .putString("ajson", body)
+                        .putLong("ajson_ts", savedAt)
+                        .putInt("ajson_hash", body.hashCode())
+                        .apply()
+                }
+            }
         } finally {
             conn.disconnect()
         }
@@ -290,7 +364,7 @@ object Weather {
         conn.connectTimeout = 8_000
         conn.readTimeout = 8_000
         return try {
-            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
+            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             val arr = org.json.JSONObject(body).optJSONArray("results") ?: return emptyList()
             val out = ArrayList<PlaceResult>(arr.length())
             for (i in 0 until arr.length()) {

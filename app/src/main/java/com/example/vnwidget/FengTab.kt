@@ -346,7 +346,7 @@ class FengTab(
             val rawBy = pickAgeEdit.text.toString().toIntOrNull() ?: 0
             val by = if (rawBy in 1900..2100) rawBy else 0
             val clash = if (by > 0) ((by + 8) % 12 + 6) % 12 else -1
-            val taboo = listOf(5, 14, 23, 3, 7, 13, 18, 22, 27)
+            val taboo = Lunar.TABOO_DAYS
             dayList.removeAllViews()
             var count = 0
             val ageNote = if (by > 0) " \u2022 tu\u1ED5i ${Lunar.yearCanChi(by)}" else ""
@@ -1328,7 +1328,7 @@ class FengTab(
             if (keepAwake) {
                 awakeBtn.text = "\u2713 Gi\u1EEF s\u00E1ng"
                 awakeBtn.setTextColor(Color.WHITE)
-                awakeBtn.background = ui.ripple(ui.rect(Pal.INDIGO, Radius.SM), Radius.SM, Color.parseColor("#3DFFFFFF"))
+                awakeBtn.background = ui.ripple(ui.rect(Pal.INDIGO, Radius.SM), Radius.SM, Pal.RIPPLE_LIGHT)
             } else {
                 awakeBtn.text = "Gi\u1EEF s\u00E1ng"
                 awakeBtn.setTextColor(Pal.INDIGO)

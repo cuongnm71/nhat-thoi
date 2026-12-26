@@ -6,6 +6,21 @@ import kotlin.math.sin
 
 object Lunar {
     const val TZ: Double = 7.0
+    val NGUYET_KY_DAYS: Set<Int> = setOf(5, 14, 23)
+    val TAM_NUONG_DAYS: Set<Int> = setOf(3, 7, 13, 18, 22, 27)
+    val TABOO_DAYS: Set<Int> = NGUYET_KY_DAYS + TAM_NUONG_DAYS
+
+    private const val MAX_CACHE = 512
+    private val cacheLock = Any()
+    private val newMoonCache = HashMap<Int, Int>()
+    private val month11Cache = HashMap<Int, Int>()
+    private val leapOffsetCache = HashMap<Int, Int>()
+
+    private fun cachedPut(map: HashMap<Int, Int>, key: Int, value: Int): Int {
+        if (map.size >= MAX_CACHE) map.clear()
+        map[key] = value
+        return value
+    }
 
     data class Result(
         val day: Int,
@@ -262,6 +277,9 @@ object Lunar {
     }
 
     private fun newMoon(k: Int): Int {
+        synchronized(cacheLock) {
+            newMoonCache[k]?.let { return it }
+        }
         val t = k / 1236.85
         val t2 = t * t
         val t3 = t2 * t
@@ -284,7 +302,10 @@ object Lunar {
             -0.000278 + 0.000265 * t + 0.000262 * t2
         }
         val jdNew = jd1 + c1 - deltaT
-        return floor(jdNew + 0.5 + TZ / 24.0).toInt()
+        val res = floor(jdNew + 0.5 + TZ / 24.0).toInt()
+        synchronized(cacheLock) {
+            return cachedPut(newMoonCache, k, res)
+        }
     }
 
     private fun sunLongitudeRad(jdn: Int): Double {
@@ -305,16 +326,24 @@ object Lunar {
     private fun sunIdx24(jdn: Int): Int = floor(sunLongitudeRad(jdn) / PI * 12).toInt()
 
     private fun month11(yy: Int): Int {
+        synchronized(cacheLock) {
+            month11Cache[yy]?.let { return it }
+        }
         val off = jd(31, 12, yy) - 2415021
         val k = floor(off / 29.530588853).toInt()
         var nm = newMoon(k)
         if (sunLongitude(nm) >= 9) {
             nm = newMoon(k - 1)
         }
-        return nm
+        synchronized(cacheLock) {
+            return cachedPut(month11Cache, yy, nm)
+        }
     }
 
     private fun leapOffset(a11: Int): Int {
+        synchronized(cacheLock) {
+            leapOffsetCache[a11]?.let { return it }
+        }
         val k = floor((a11 - 2415021.076998695) / 29.530588853 + 0.5).toInt()
         var i = 1
         var arc = sunLongitude(newMoon(k + i))
@@ -324,7 +353,10 @@ object Lunar {
             i++
             arc = sunLongitude(newMoon(k + i))
         } while (arc != last && i < 14)
-        return i - 1
+        val res = i - 1
+        synchronized(cacheLock) {
+            return cachedPut(leapOffsetCache, a11, res)
+        }
     }
 
     fun convert(dd: Int, mm: Int, yy: Int): Result {
@@ -406,13 +438,7 @@ object Lunar {
         val chiY = (l.year + 8) % 12
         val canM = (l.year * 12 + l.month + 3) % 10
         val chiM = (l.month + 1) % 12
-        var sexagenary = 0
-        for (i in 0 until 60) {
-            if (i % 10 == canD && i % 12 == chiD) {
-                sexagenary = i
-                break
-            }
-        }
+        val sexagenary = ((6 * canD - 5 * chiD) % 60 + 60) % 60
         val xungChi = CHI[(chiD + 6) % 12]
         return DayInfo(
             lunar = l,

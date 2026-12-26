@@ -10,9 +10,11 @@ import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 object Gps {
     fun hasForeground(c: Context): Boolean {
@@ -64,8 +66,24 @@ object Gps {
         }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                lm.getCurrentLocation(provider, null, c.mainExecutor) { loc ->
-                    onResult(loc ?: lastKnown(c))
+                val handler = Handler(Looper.getMainLooper())
+                val cs = CancellationSignal()
+                val done = AtomicBoolean(false)
+                val timeout = Runnable {
+                    if (done.compareAndSet(false, true)) {
+                        try {
+                            cs.cancel()
+                        } catch (_: Throwable) {
+                        }
+                        onResult(lastKnown(c))
+                    }
+                }
+                handler.postDelayed(timeout, 15_000L)
+                lm.getCurrentLocation(provider, cs, c.mainExecutor) { loc ->
+                    if (done.compareAndSet(false, true)) {
+                        handler.removeCallbacks(timeout)
+                        onResult(loc ?: lastKnown(c))
+                    }
                 }
             } else {
                 val handler = Handler(Looper.getMainLooper())

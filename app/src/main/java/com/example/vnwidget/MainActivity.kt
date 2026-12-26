@@ -441,35 +441,36 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         AppUpdater.onResume(this, ui)
-        Reminders.schedule(this)
-        Weather.schedule(this)
         tools?.refreshBatteryCard()
-        val prefs = getSharedPreferences("vnwidget", 0)
-        // Only redraw widgets when date/weather/location signature changed since last render
-        if (BaseWidget.hasAny(this)) {
-            val sig = Renderer.widgetSyncSignature(this)
-            if (sig != prefs.getString("last_render_sig", null)) {
-                resumeSyncTask?.let { mainHandler.removeCallbacks(it) }
-                val appCtx = applicationContext
-                val sync = Runnable {
-                    resumeSyncTask = null
-                    Thread {
-                        try {
+        val appCtx = applicationContext
+        resumeSyncTask?.let { mainHandler.removeCallbacks(it) }
+        val sync = Runnable {
+            resumeSyncTask = null
+            Thread {
+                try {
+                    val prefs = appCtx.getSharedPreferences("vnwidget", 0)
+                    Reminders.schedule(appCtx)
+                    val hasWidgets = BaseWidget.hasAny(appCtx)
+                    Weather.schedule(appCtx, hasWidgets = hasWidgets)
+                    if (hasWidgets) {
+                        val sig = Renderer.widgetSyncSignature(appCtx)
+                        if (sig != prefs.getString("last_render_sig", null)) {
                             Renderer.updateAll(appCtx)
-                        } catch (_: Throwable) {
                         }
-                    }.start()
+                    }
+                } catch (_: Throwable) {
                 }
-                resumeSyncTask = sync
-                mainHandler.postDelayed(sync, 700L)
-            }
+            }.start()
         }
+        resumeSyncTask = sync
+        mainHandler.postDelayed(sync, 250L)
+
+        val prefs = getSharedPreferences("vnwidget", 0)
         val now = System.currentTimeMillis()
         if (prefs.getBoolean("auto_gps", false) &&
             Gps.hasForeground(this) &&
             now - prefs.getLong("gps_ts", 0L) > 600_000L
         ) {
-            val appCtx = applicationContext
             Gps.current(this) { loc ->
                 if (loc != null) {
                     prefs.edit().putLong("gps_ts", System.currentTimeMillis()).apply()
@@ -480,6 +481,7 @@ class MainActivity : Activity() {
                         } catch (_: Throwable) {
                         }
                         runOnUiThread {
+                            if (isFinishing || isDestroyed) return@runOnUiThread
                             tools?.reloadLocation()
                             weather?.reloadLocation()
                         }

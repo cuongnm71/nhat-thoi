@@ -75,7 +75,7 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
 
     private val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        color = Color.parseColor("#144F46E5")
+        color = Pal.INDIGO_08
     }
     private val dayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -122,7 +122,7 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
         strokeWidth = 2.2f * d
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
-        color = Color.parseColor("#94A3B8")
+        color = Pal.SLATE_400
     }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
@@ -366,7 +366,7 @@ class DailyForecastChartView(ctx: Context) : View(ctx) {
 
             dotPaint.color = Color.WHITE
             canvas.drawCircle(cx, yLo, 3.8f * d, dotPaint)
-            dotPaint.color = Color.parseColor("#94A3B8")
+            dotPaint.color = Pal.SLATE_400
             canvas.drawCircle(cx, yLo, 2.4f * d, dotPaint)
 
             canvas.drawText(hiLabels[i], cx, yHi - 8f * d, valPaint)

@@ -337,7 +337,7 @@ object ColorPickerDialog {
         setTextColor(fg)
         setTypeface(typeface, android.graphics.Typeface.BOLD)
         val content = if (stroke != 0) ui.rect(bg, Radius.SM, stroke, 1) else ui.rect(bg, Radius.SM)
-        val rippleCol = if (Color.luminance(bg) > 0.6f) Pal.INDIGO_15 else Color.parseColor("#3DFFFFFF")
+        val rippleCol = if (Color.luminance(bg) > 0.6f) Pal.INDIGO_15 else Pal.RIPPLE_LIGHT
         background = ui.ripple(content, Radius.SM, rippleCol)
         stateListAnimator = null
         minHeight = 0

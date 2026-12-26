@@ -27,14 +27,37 @@ object Reminders {
         )
     }
 
-    fun schedule(c: Context) {
+    private fun hasPending(c: Context): Boolean =
+        PendingIntent.getBroadcast(
+            c,
+            7001,
+            Intent(c, ReminderReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        ) != null
+
+    fun schedule(c: Context, forceReset: Boolean = false) {
         val prefs = c.getSharedPreferences("vnwidget", Context.MODE_PRIVATE)
+        val remOn = prefs.getBoolean("rem_on", false)
+        val remHour = prefs.getInt("rem_hour", 7)
+        val cfg = "$remOn|$remHour"
+        if (!remOn) {
+            val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            if (forceReset || hasPending(c)) {
+                am.cancel(intent(c))
+            }
+            if (prefs.getString("last_rem_cfg", null) != cfg) {
+                prefs.edit().putString("last_rem_cfg", cfg).apply()
+            }
+            return
+        }
+        if (!forceReset && prefs.getString("last_rem_cfg", null) == cfg && hasPending(c)) {
+            return
+        }
         val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val pi = intent(c)
         am.cancel(pi)
-        if (!prefs.getBoolean("rem_on", false)) return
         val cal = Calendar.getInstance()
-        cal.set(Calendar.HOUR_OF_DAY, prefs.getInt("rem_hour", 7))
+        cal.set(Calendar.HOUR_OF_DAY, remHour)
         cal.set(Calendar.MINUTE, 0)
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
@@ -42,6 +65,7 @@ object Reminders {
             cal.add(Calendar.DAY_OF_YEAR, 1)
         }
         am.setInexactRepeating(AlarmManager.RTC_WAKEUP, cal.timeInMillis, AlarmManager.INTERVAL_DAY, pi)
+        prefs.edit().putString("last_rem_cfg", cfg).apply()
     }
 
     fun compose(c: Context, today: LocalDate): List<String> {
@@ -131,14 +155,15 @@ class BootReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 Thread {
                     try {
-                        Reminders.schedule(context)
-                        if (BaseWidget.hasAny(context)) {
+                        Reminders.schedule(context, forceReset = true)
+                        val hasWidgets = BaseWidget.hasAny(context)
+                        if (hasWidgets) {
                             try {
                                 Renderer.updateAll(context)
                             } catch (_: Throwable) {
                             }
                         }
-                        Weather.schedule(context)
+                        Weather.schedule(context, hasWidgets = hasWidgets, forceReset = true)
                     } finally {
                         pending.finish()
                     }

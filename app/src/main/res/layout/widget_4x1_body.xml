@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingLeft="14dp"
+    android:paddingRight="14dp"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+    <LinearLayout
+        android:orientation="vertical"
+        android:id="@+id/clock_area"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content">
+        <TextClock
+            android:textSize="34sp"
+            android:textStyle="bold"
+            android:textColor="#FF0F172A"
+            android:id="@+id/clock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:format12Hour="HH:mm"
+            android:format24Hour="HH:mm" />
+    </LinearLayout>
+    <LinearLayout
+        android:orientation="vertical"
+        android:id="@+id/date_area"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="12dp"
+        android:layout_weight="1">
+        <TextView
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:textColor="#FF0F172A"
+            android:id="@+id/date"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text=""
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:maxLines="1" />
+        <TextView
+            android:textSize="10sp"
+            android:textColor="#FF475569"
+            android:id="@+id/lunar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:includeFontPadding="false"
+            android:text=""
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:maxLines="1" />
+    </LinearLayout>
+    <LinearLayout
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:id="@+id/weather_area"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content">
+        <ImageView
+            android:id="@+id/w_icon"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:scaleType="fitCenter"
+            android:contentDescription="@null" />
+        <TextView
+            android:textSize="28sp"
+            android:textStyle="bold"
+            android:textColor="#FF0F172A"
+            android:id="@+id/w_temp"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="4dp"
+            android:includeFontPadding="false"
+            android:text=""
+            android:maxLines="1" />
+    </LinearLayout>
+</LinearLayout>

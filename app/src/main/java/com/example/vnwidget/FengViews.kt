@@ -120,9 +120,9 @@ class CompassView(ctx: Context) : View(ctx) {
             val midRad = Math.toRadians((-90.0 + i * 45.0))
 
             fillPaint.color = when {
-                s.topGood -> Color.parseColor("#BBF7D0")
-                s.good -> Color.parseColor("#DCFCE7")
-                else -> Color.parseColor("#FFE4E6")
+                s.topGood -> Pal.EMERALD_TOP
+                s.good -> Pal.EMERALD_BG
+                else -> Pal.ROSE_BG
             }
             canvas.drawArc(rect, startAngle, 45f, true, fillPaint)
 
@@ -139,7 +139,7 @@ class CompassView(ctx: Context) : View(ctx) {
             // Star name inside sector (split 2 lines so it stays crisp and never clips)
             val lx = cx + (labelR * cos(midRad)).toFloat()
             val ly = cy + (labelR * sin(midRad)).toFloat()
-            starPaint.color = if (s.good) Pal.GREEN else Color.parseColor("#BE123C")
+            starPaint.color = if (s.good) Pal.GREEN else Pal.ROSE_D
             val parts = s.starName.split(" ")
             if (parts.size == 2) {
                 canvas.drawText(parts[0], lx, ly - 1.5f * d, starPaint)

@@ -23,6 +23,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
+import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
@@ -210,7 +211,7 @@ class ToolsTab(
         bottomBar.visibility = View.VISIBLE
         discardBtn.visibility = View.VISIBLE
         saveBtn.text = "L\u01B0u & C\u1EADp nh\u1EADt"
-        saveBtn.background = ui.ripple(ui.rect(Pal.INDIGO, Radius.SM), Radius.SM, Color.parseColor("#3DFFFFFF"))
+        saveBtn.background = ui.ripple(ui.rect(Pal.INDIGO, Radius.SM), Radius.SM, Pal.RIPPLE_LIGHT)
     }
 
     private fun discardChanges() {
@@ -1015,12 +1016,12 @@ class ToolsTab(
             addTextChangedListener(locWatcher)
         }
         latEdit = ui.input(prefs.getString("lat", Weather.DEFAULT_LAT) ?: Weather.DEFAULT_LAT, false).apply {
-            inputType = 12290
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
             fontFeatureSettings = "tnum"
             addTextChangedListener(locWatcher)
         }
         lonEdit = ui.input(prefs.getString("lon", Weather.DEFAULT_LON) ?: Weather.DEFAULT_LON, false).apply {
-            inputType = 12290
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
             fontFeatureSettings = "tnum"
             addTextChangedListener(locWatcher)
         }
@@ -1441,14 +1442,14 @@ class ToolsTab(
         mountLiveWidget(previewHost, previewKind, opts)
     }
 
-    private fun save() {
+    private fun save(): Boolean {
         val rawLat = latEdit.text.toString().trim()
         val rawLon = lonEdit.text.toString().trim()
         val parsedLat = if (rawLat.isEmpty()) Weather.DEFAULT_LAT.toDouble() else Weather.parseCoord(rawLat, -90.0, 90.0)
         val parsedLon = if (rawLon.isEmpty()) Weather.DEFAULT_LON.toDouble() else Weather.parseCoord(rawLon, -180.0, 180.0)
         if (parsedLat == null || parsedLon == null) {
             ui.toast("V\u0129 \u0111\u1ED9 (-90..90) ho\u1EB7c kinh \u0111\u1ED9 (-180..180) kh\u00F4ng h\u1EE3p l\u1EC7")
-            return
+            return false
         }
         val nextName = nameEdit.text.toString().trim().ifEmpty { Weather.DEFAULT_NAME }
         val nextLat = Gps.fmt(parsedLat)
@@ -1481,11 +1482,17 @@ class ToolsTab(
             ed.putString(k, if (pos > 0) pair.second[pos - 1].second else "")
         }
         ed.apply()
-        latEdit.setText(nextLat)
-        lonEdit.setText(nextLon)
-        Weather.schedule(ctx)
+        val prevReady = ready
+        ready = false
+        try {
+            latEdit.setText(nextLat)
+            lonEdit.setText(nextLon)
+        } finally {
+            ready = prevReady
+        }
         val appCtx = ctx.applicationContext
         Thread {
+            Weather.schedule(appCtx, forceReset = true)
             if (locChanged) {
                 try {
                     Weather.fetch(appCtx, force = true)
@@ -1504,18 +1511,19 @@ class ToolsTab(
         // Peak-End feedback directly on the primary CTA button, then auto-hide bar
         resetSaveBtnRunnable?.let { mainHandler.removeCallbacks(it) }
         saveBtn.text = "\u2713 \u0110\u00E3 l\u01B0u & c\u1EADp nh\u1EADt Widget"
-        saveBtn.background = ui.ripple(ui.rect(Pal.GREEN, Radius.SM), Radius.SM, Color.parseColor("#3DFFFFFF"))
+        saveBtn.background = ui.ripple(ui.rect(Pal.GREEN, Radius.SM), Radius.SM, Pal.RIPPLE_LIGHT)
         val reset = Runnable {
             showingSavedToastBar = false
             updateSaveBarUi()
         }
         resetSaveBtnRunnable = reset
         mainHandler.postDelayed(reset, 1400L)
+        return true
     }
 
     private fun pin(cls: Class<*>) {
-        if (dirty) {
-            save()
+        if (dirty && !save()) {
+            return
         }
         val mgr = AppWidgetManager.getInstance(ctx)
         if (mgr.isRequestPinAppWidgetSupported) {

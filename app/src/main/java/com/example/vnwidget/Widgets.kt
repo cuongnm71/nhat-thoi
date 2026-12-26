@@ -82,7 +82,7 @@ open class BaseWidget : AppWidgetProvider() {
                 }
             } finally {
                 try {
-                    Weather.schedule(context)
+                    Weather.schedule(context, forceReset = true)
                 } catch (_: Throwable) {
                 }
             }
@@ -110,10 +110,16 @@ open class BaseWidget : AppWidgetProvider() {
         newOptions: Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, m, appWidgetId, newOptions)
-        try {
-            Renderer.updateAll(context)
-        } catch (_: Throwable) {
-        }
+        val appCtx = context.applicationContext
+        val pending = goAsync()
+        Thread {
+            try {
+                Renderer.updateAll(appCtx)
+            } catch (_: Throwable) {
+            } finally {
+                pending.finish()
+            }
+        }.start()
     }
 
     override fun onReceive(context: Context, intent: Intent) {

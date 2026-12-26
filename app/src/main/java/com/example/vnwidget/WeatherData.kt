@@ -1,7 +1,6 @@
 package com.example.vnwidget
 
 import android.content.SharedPreferences
-import android.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -353,11 +352,11 @@ object WeatherData {
         if (aqi == null) return "Ch\u01B0a c\u00F3" to Pal.SUB
         return when {
             aqi <= 50 -> "T\u1ED1t" to Pal.GREEN
-            aqi <= 100 -> "Trung b\u00ECnh" to Color.parseColor("#D97706")
+            aqi <= 100 -> "Trung b\u00ECnh" to Pal.AMBER_600
             aqi <= 150 -> "K\u00E9m" to Pal.ORANGE
             aqi <= 200 -> "X\u1EA5u" to Pal.RED
-            aqi <= 300 -> "R\u1EA5t x\u1EA5u" to Color.parseColor("#7C3AED")
-            else -> "Nguy h\u1EA1i" to Color.parseColor("#991B1B")
+            aqi <= 300 -> "R\u1EA5t x\u1EA5u" to Pal.VIOLET_600
+            else -> "Nguy h\u1EA1i" to Pal.RED_800
         }
     }
 
@@ -365,10 +364,10 @@ object WeatherData {
         if (uv == null) return Triple("Ch\u01B0a c\u00F3", Pal.SUB, 0)
         return when {
             uv < 3.0 -> Triple("Th\u1EA5p", Pal.GREEN, 0)
-            uv < 6.0 -> Triple("Trung b\u00ECnh", Color.parseColor("#D97706"), 1)
+            uv < 6.0 -> Triple("Trung b\u00ECnh", Pal.AMBER_600, 1)
             uv < 8.0 -> Triple("Cao", Pal.ORANGE, 2)
             uv < 11.0 -> Triple("R\u1EA5t cao", Pal.RED, 3)
-            else -> Triple("C\u1EF1c cao", Color.parseColor("#7C3AED"), 4)
+            else -> Triple("C\u1EF1c cao", Pal.VIOLET_600, 4)
         }
     }
 

@@ -53,15 +53,16 @@ object Feng {
     fun huong(cung: Int): Array<String> = HUONG[cung]
 
     fun cungPhi(year: Int, male: Boolean): Int {
-        var s = (year / 10) % 10 + year % 10
+        var n = kotlin.math.abs(year)
+        var s = 0
+        while (n > 0) {
+            s += n % 10
+            n /= 10
+        }
         while (s > 9) {
             s = s / 10 + s % 10
         }
-        var c = if (year < 2000) {
-            if (male) 11 - s else s + 4
-        } else {
-            if (male) 9 - s else s + 6
-        }
+        var c = if (male) 11 - s else s + 4
         while (c > 9) c -= 9
         while (c <= 0) c += 9
         if (c == 5) {
@@ -133,13 +134,20 @@ object Feng {
         else -> null
     }
 
-    fun hoangOc(age: Int): Pair<String, Boolean> = when (age % 6) {
-        1 -> "Nh\u1EA5t Ki\u1EBFt (t\u1ED1t)" to true
-        2 -> "Nh\u00EC Nghi (t\u1ED1t)" to true
-        3 -> "Tam \u0110\u1ECBa S\u00E1t (x\u1EA5u)" to false
-        4 -> "T\u1EE9 T\u1EA5n T\u00E0i (t\u1ED1t)" to true
-        5 -> "Ng\u0169 Th\u1ECD T\u1EED (x\u1EA5u)" to false
-        else -> "L\u1EE5c Hoang \u1ED0c (x\u1EA5u)" to false
+    fun hoangOc(age: Int): Pair<String, Boolean> {
+        val idx = if (age >= 10) {
+            ((age / 10 + age % 10 - 1) % 6) + 1
+        } else {
+            ((age - 1).coerceAtLeast(0) % 6) + 1
+        }
+        return when (idx) {
+            1 -> "Nh\u1EA5t Ki\u1EBFt (t\u1ED1t)" to true
+            2 -> "Nh\u00EC Nghi (t\u1ED1t)" to true
+            3 -> "Tam \u0110\u1ECBa S\u00E1t (x\u1EA5u)" to false
+            4 -> "T\u1EE9 T\u1EA5n T\u00E0i (t\u1ED1t)" to true
+            5 -> "Ng\u0169 Th\u1ECD T\u1EED (x\u1EA5u)" to false
+            else -> "L\u1EE5c Hoang \u1ED0c (x\u1EA5u)" to false
+        }
     }
 
     fun tamTai(birthYear: Int, checkYear: Int): Int {

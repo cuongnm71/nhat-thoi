@@ -130,6 +130,11 @@ class HomeTab(
     private lateinit var monthSubTv: TextView
     private lateinit var gridCol: LinearLayout
     private val dayCells = ArrayList<DayCell>(42)
+    private val dayInfos = arrayOfNulls<Lunar.DayInfo>(42)
+    private val dayHasEvent = BooleanArray(42)
+    private var cachedToday: LocalDate = LocalDate.now()
+    private var cachedUserEvents: List<Events.Ev> = emptyList()
+    private var selCellIdx: Int = -1
     private val detailBox = ui.col()
     private val gioBox = ui.col()
 
@@ -157,8 +162,6 @@ class HomeTab(
 
     fun currentScrollY(): Int = scroll.scrollY
 
-    fun headerSubtitle(): String = "Th\u00E1ng ${ym.monthValue} \u00B7 ${ym.year}"
-
     fun goToday() {
         ym = YearMonth.now()
         sel = LocalDate.now()
@@ -185,8 +188,10 @@ class HomeTab(
 
     private fun renderAll(animateCal: Boolean = false, slideDir: Int = 0) {
         val userEvents = Events.load(ui.ctx)
+        cachedUserEvents = userEvents
         renderCal(animateCal, slideDir, userEvents)
-        renderDetail(userEvents)
+        val cachedInfo = if (selCellIdx in 0 until 42) dayInfos[selCellIdx] else null
+        renderDetail(userEvents, cachedInfo)
     }
 
     private fun navBtn(iconRes: Int, contentDesc: String, onClick: () -> Unit): View {
@@ -218,6 +223,24 @@ class HomeTab(
             if (match) list.add(ev.name)
         }
         return list
+    }
+
+    private fun hasEventForDate(
+        date: LocalDate,
+        info: Lunar.DayInfo,
+        userEvents: List<Events.Ev>
+    ): Boolean {
+        if (Events.SOLAR_HOLIDAYS.containsKey(date.dayOfMonth to date.monthValue)) return true
+        if (!info.lunar.leap && Events.LUNAR_HOLIDAYS.containsKey(info.lunar.day to info.lunar.month)) return true
+        for (ev in userEvents) {
+            val match = if (ev.lunar) {
+                !info.lunar.leap && info.lunar.day == ev.d && info.lunar.month == ev.m
+            } else {
+                date.dayOfMonth == ev.d && date.monthValue == ev.m
+            }
+            if (match) return true
+        }
+        return false
     }
 
     private fun openMonthYearPicker() {
@@ -410,7 +433,7 @@ class HomeTab(
         legend.gravity = Gravity.CENTER_VERTICAL
         legend.addView(legendItem(Pal.INDIGO, "H\u00F4m nay", ring = true))
         legend.addView(
-            legendItem(Color.parseColor("#10B981"), "Ho\u00E0ng \u0111\u1EA1o", ring = false),
+            legendItem(Pal.EMERALD, "Ho\u00E0ng \u0111\u1EA1o", ring = false),
             ui.params(ui.WRAP, ui.WRAP, left = Space.MD)
         )
         legend.addView(
@@ -461,9 +484,25 @@ class HomeTab(
                 renderAll(animateCal = true, slideDir = dir)
             } else if (sel != clicked) {
                 ui.hapticTick(box)
+                val prevIdx = selCellIdx
                 sel = clicked
-                renderCal(animate = false)
-                renderDetail()
+                val nextIdx = dayCells.indexOf(cell)
+                selCellIdx = nextIdx
+                if (prevIdx in 0 until 42) {
+                    val prevCell = dayCells[prevIdx]
+                    val prevInfo = dayInfos[prevIdx]
+                    if (prevInfo != null) {
+                        val prevInMonth = prevCell.date.monthValue == ym.monthValue && prevCell.date.year == ym.year
+                        bindDayCell(prevCell, prevCell.date, prevInfo, prevInMonth, (prevIdx % 7) == 6, prevCell.date == cachedToday, dayHasEvent[prevIdx])
+                    }
+                }
+                if (nextIdx in 0 until 42) {
+                    val nextInfo = dayInfos[nextIdx]
+                    if (nextInfo != null) {
+                        bindDayCell(cell, clicked, nextInfo, true, (nextIdx % 7) == 6, clicked == cachedToday, dayHasEvent[nextIdx])
+                    }
+                }
+                renderDetail(cachedUserEvents, if (nextIdx in 0 until 42) dayInfos[nextIdx] else null)
             }
         }
         return cell
@@ -476,6 +515,8 @@ class HomeTab(
     ) {
         val midInfo = Lunar.analyze(15, ym.monthValue, ym.year)
         val today = LocalDate.now()
+        cachedToday = today
+        cachedUserEvents = userEvents
 
         monthTitleTv.text = "TH\u00C1NG ${ym.monthValue}, ${ym.year}"
         monthSubTv.text = "Th\u00E1ng ${midInfo.canChiMonth} \u2022 N\u0103m ${midInfo.canChiYear}"
@@ -484,11 +525,17 @@ class HomeTab(
         val firstOfMonth = ym.atDay(1)
         val offset = firstOfMonth.dayOfWeek.value - 1
         val gridStart = firstOfMonth.minusDays(offset.toLong())
+        selCellIdx = -1
 
         for (i in 0 until 42) {
             val date = gridStart.plusDays(i.toLong())
             val inMonth = date.monthValue == ym.monthValue && date.year == ym.year
-            bindDayCell(dayCells[i], date, inMonth, (i % 7) == 6, date == today, userEvents)
+            val info = Lunar.analyze(date.dayOfMonth, date.monthValue, date.year)
+            val hasEv = hasEventForDate(date, info, userEvents)
+            dayInfos[i] = info
+            dayHasEvent[i] = hasEv
+            if (inMonth && date == sel) selCellIdx = i
+            bindDayCell(dayCells[i], date, info, inMonth, (i % 7) == 6, date == today, hasEv)
         }
 
         gridCol.animate().cancel()
@@ -510,16 +557,15 @@ class HomeTab(
     private fun bindDayCell(
         cell: DayCell,
         date: LocalDate,
+        info: Lunar.DayInfo,
         inMonth: Boolean,
         isSun: Boolean,
         isToday: Boolean,
-        userEvents: List<Events.Ev>
+        hasEvent: Boolean
     ) {
         cell.date = date
-        val info = Lunar.analyze(date.dayOfMonth, date.monthValue, date.year)
         val isSel = inMonth && date == sel
         val isSpecialLunar = info.lunar.day == 1 || info.lunar.day == 15
-        val hasEvent = eventsForDate(date, info, userEvents).isNotEmpty()
 
         cell.solarTv.text = date.dayOfMonth.toString()
         cell.lunarTv.text = if (info.lunar.day == 1) {
@@ -542,7 +588,7 @@ class HomeTab(
                 isToday -> ui.rect(Pal.INDIGO_L, Radius.SM, Pal.INDIGO, 2)
                 else -> null
             }
-            val rippleCol = if (isSel) Color.parseColor("#3DFFFFFF") else Pal.INDIGO_15
+            val rippleCol = if (isSel) Pal.RIPPLE_LIGHT else Pal.INDIGO_15
             cell.box.background = ui.ripple(bg, Radius.SM, rippleCol)
 
             val solarColor = when {
@@ -555,7 +601,7 @@ class HomeTab(
             cell.solarTv.setTypeface(null, if (isSel || isToday || isSun) Typeface.BOLD else Typeface.NORMAL)
 
             val lunarColor = when {
-                isSel -> Color.parseColor("#E0E7FF")
+                isSel -> Pal.INDIGO_L
                 isSpecialLunar -> Pal.RED
                 isToday -> Pal.INDIGO
                 else -> Pal.MUTED
@@ -566,7 +612,7 @@ class HomeTab(
 
         if (info.isHd) {
             cell.hdDot.visibility = View.VISIBLE
-            val dotCol = if (isSel) Color.parseColor("#6EE7B7") else Color.parseColor("#10B981")
+            val dotCol = if (isSel) Pal.EMERALD_L else Pal.EMERALD
             cell.hdDot.background = ui.oval(dotCol)
         } else {
             cell.hdDot.visibility = View.GONE
@@ -574,7 +620,7 @@ class HomeTab(
 
         if (hasEvent) {
             cell.evDot.visibility = View.VISIBLE
-            val evCol = if (isSel) Color.parseColor("#FDE047") else Pal.ORANGE
+            val evCol = if (isSel) Pal.YELLOW else Pal.ORANGE
             cell.evDot.background = ui.oval(evCol)
         } else {
             cell.evDot.visibility = View.GONE
@@ -595,8 +641,11 @@ class HomeTab(
         return r
     }
 
-    private fun renderDetail(userEvents: List<Events.Ev> = Events.load(ui.ctx)) {
-        val info = Lunar.analyze(sel.dayOfMonth, sel.monthValue, sel.year)
+    private fun renderDetail(
+        userEvents: List<Events.Ev> = Events.load(ui.ctx),
+        infoOverride: Lunar.DayInfo? = null
+    ) {
+        val info = infoOverride ?: Lunar.analyze(sel.dayOfMonth, sel.monthValue, sel.year)
         val week = sel.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
         val isSun = sel.dayOfWeek.value == 7
         val isToday = sel == LocalDate.now()
@@ -836,6 +885,7 @@ class HomeTab(
 
         val nowHour = LocalTime.now().hour
         val slots = info.gioHd.split(", ").filter { it.isNotBlank() }
+        val activeSlots = if (isToday) slots.map { isCurrentSlot(it, nowHour) } else emptyList()
 
         val titleRow = ui.row()
         titleRow.gravity = Gravity.CENTER_VERTICAL
@@ -844,12 +894,12 @@ class HomeTab(
             ui.tv(
                 "GI\u1EDC HO\u00C0NG \u0110\u1EA0O",
                 Type.CAPTION,
-                if (isToday) Color.parseColor("#C7D2FE") else Pal.INDIGO,
+                if (isToday) Pal.INDIGO_200 else Pal.INDIGO,
                 bold = true
             ),
             ui.params(0, ui.WRAP, weight = 1f)
         )
-        if (isToday && slots.any { isCurrentSlot(it, nowHour) }) {
+        if (activeSlots.any { it }) {
             val livePill = ui.tv(
                 "\u0110ang gi\u1EDD t\u1ED1t",
                 Type.CAPTION,
@@ -857,7 +907,7 @@ class HomeTab(
                 bold = true
             )
             livePill.setPadding(ui.dp(Space.SM), ui.dp(2), ui.dp(Space.SM), ui.dp(2))
-            livePill.background = ui.rect(Color.parseColor("#FDE047"), Radius.SM)
+            livePill.background = ui.rect(Pal.YELLOW, Radius.SM)
             titleRow.addView(livePill, ui.params(ui.WRAP, ui.WRAP))
         }
         gioBox.addView(titleRow, ui.params(ui.MATCH, ui.WRAP))
@@ -870,7 +920,7 @@ class HomeTab(
                 val idx = r * cols + c
                 if (idx < slots.size) {
                     val slot = slots[idx]
-                    val active = isToday && isCurrentSlot(slot, nowHour)
+                    val active = activeSlots.getOrElse(idx) { false }
                     val chipFg = when {
                         active -> Pal.DARK
                         isToday -> Color.WHITE
@@ -886,8 +936,8 @@ class HomeTab(
                     )
                     chip.setPadding(ui.dp(Space.XS), ui.dp(Space.SM), ui.dp(Space.XS), ui.dp(Space.SM))
                     chip.background = when {
-                        active -> ui.rect(Color.parseColor("#FDE047"), Radius.SM)
-                        isToday -> ui.rect(Color.parseColor("#24FFFFFF"), Radius.SM, Color.parseColor("#33FFFFFF"), 1)
+                        active -> ui.rect(Pal.YELLOW, Radius.SM)
+                        isToday -> ui.rect(Pal.WHITE_14, Radius.SM, Pal.WHITE_20, 1)
                         else -> ui.rect(Pal.INDIGO_L, Radius.SM, Pal.INDIGO_15, 1)
                     }
                     chipRow.addView(
@@ -907,7 +957,7 @@ class HomeTab(
         }
 
         val dirDivider = View(ui.ctx)
-        dirDivider.setBackgroundColor(if (isToday) Color.parseColor("#2EFFFFFF") else Pal.DIVIDER)
+        dirDivider.setBackgroundColor(if (isToday) Pal.WHITE_2E else Pal.DIVIDER)
         gioBox.addView(dirDivider, ui.params(ui.MATCH, ui.dp(1), top = Space.LG, bottom = Space.MD))
 
         val dirRow = ui.row()
@@ -925,7 +975,7 @@ class HomeTab(
     private fun directionBox(label: String, value: String, darkBg: Boolean): LinearLayout {
         val box = ui.col()
         box.background = if (darkBg) {
-            ui.rect(Color.parseColor("#1AFFFFFF"), Radius.SM)
+            ui.rect(Pal.WHITE_1A, Radius.SM)
         } else {
             ui.rect(Pal.FIELD, Radius.SM, Pal.BORDER, 1)
         }
@@ -934,14 +984,14 @@ class HomeTab(
             ui.tv(
                 label,
                 Type.CAPTION,
-                if (darkBg) Color.parseColor("#C7D2FE") else Pal.SUB
+                if (darkBg) Pal.INDIGO_200 else Pal.SUB
             )
         )
         box.addView(
             ui.tv(
                 value,
                 Type.BODY,
-                if (darkBg) Color.parseColor("#FDE68A") else Pal.DARK,
+                if (darkBg) Pal.AMBER_B else Pal.DARK,
                 bold = true
             ),
             ui.params(ui.MATCH, ui.WRAP, top = 2)

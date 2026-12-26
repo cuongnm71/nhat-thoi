@@ -9,6 +9,8 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.LinearLayout
@@ -20,6 +22,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
@@ -32,6 +35,9 @@ object AppUpdater {
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
     private const val USER_AGENT = "NhatThoi-Android"
     private const val MAX_REDIRECTS = 5
+    private const val CHECK_INTERVAL_MS = 6L * 60L * 60L * 1000L
+    private const val PREF_LAST_CHECK = "last_update_check_ts"
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
     data class ReleaseInfo(
         val versionName: String,
@@ -48,18 +54,30 @@ object AppUpdater {
     private var pendingInstallRelease: ReleaseInfo? = null
 
     fun checkOnLaunch(activity: Activity, ui: Ui) {
-        if (checkedSession || !checking.compareAndSet(false, true)) return
+        if (checkedSession) return
         val appCtx = activity.applicationContext
+        val prefs = appCtx.getSharedPreferences(Weather.PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - prefs.getLong(PREF_LAST_CHECK, 0L) < CHECK_INTERVAL_MS) {
+            checkedSession = true
+            return
+        }
+        if (!checking.compareAndSet(false, true)) return
         val currentVersion = currentVersionName(appCtx)
+        val actRef = WeakReference(activity)
+        val uiRef = WeakReference(ui)
 
         Thread {
             try {
                 val release = fetchLatestRelease()
                 checkedSession = true
+                prefs.edit().putLong(PREF_LAST_CHECK, System.currentTimeMillis()).apply()
                 if (release != null && isNewerVersion(release.versionName, currentVersion)) {
-                    activity.runOnUiThread {
-                        if (!activity.isFinishing && !activity.isDestroyed) {
-                            showUpdateDialog(activity, ui, currentVersion, release)
+                    mainHandler.post {
+                        val act = actRef.get() ?: return@post
+                        val u = uiRef.get() ?: return@post
+                        if (!act.isFinishing && !act.isDestroyed) {
+                            showUpdateDialog(act, u, currentVersion, release)
                         }
                     }
                 }
@@ -134,7 +152,7 @@ object AppUpdater {
         }
         try {
             if (conn.responseCode != HttpURLConnection.HTTP_OK) return null
-            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).readText()
+            val body = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { it.readText() }
             val json = JSONObject(body)
             if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
                 return null
@@ -384,52 +402,83 @@ object AppUpdater {
         ui.styleDialogWindow(progressDlg, 0.88f, 380)
 
         val appCtx = activity.applicationContext
+        val actRef = WeakReference(activity)
+        val uiRef = WeakReference(ui)
+        val dlgRef = WeakReference(progressDlg)
+        val barRef = WeakReference(bar)
+        val statusRef = WeakReference(statusTv)
         Thread {
             val target = UpdateApkProvider.apkFile(appCtx)
             val partFile = File(target.parentFile, "${target.name}.part")
+            val backupFile = File(target.parentFile, "${target.name}.bak")
             var success = false
             try {
                 downloadApk(apkUrl, partFile, release.apkSizeBytes, cancelled) { downloaded, total ->
-                    activity.runOnUiThread {
-                        if (cancelled.get() || !progressDlg.isShowing) return@runOnUiThread
+                    mainHandler.post {
+                        val act = actRef.get() ?: return@post
+                        val dlg = dlgRef.get() ?: return@post
+                        val b = barRef.get() ?: return@post
+                        val s = statusRef.get() ?: return@post
+                        if (cancelled.get() || act.isFinishing || act.isDestroyed || !dlg.isShowing) return@post
                         if (total > 0L) {
-                            bar.isIndeterminate = false
+                            b.isIndeterminate = false
                             val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                            bar.progress = pct
-                            statusTv.text = "${formatBytes(downloaded)} / ${formatBytes(total)} ($pct%)"
+                            b.progress = pct
+                            s.text = "${formatBytes(downloaded)} / ${formatBytes(total)} ($pct%)"
                         } else {
-                            bar.isIndeterminate = true
-                            statusTv.text = formatBytes(downloaded)
+                            b.isIndeterminate = true
+                            s.text = formatBytes(downloaded)
                         }
                     }
                 }
                 if (!cancelled.get()) {
-                    if (target.exists()) target.delete()
-                    if (!partFile.renameTo(target)) {
+                    val hadTarget = target.exists()
+                    if (hadTarget) {
+                        if (backupFile.exists()) backupFile.delete()
+                        target.renameTo(backupFile)
+                    }
+                    val moved = partFile.renameTo(target)
+                    if (!moved) {
                         partFile.copyTo(target, overwrite = true)
                         partFile.delete()
                     }
                     success = target.exists() && target.length() > 0L
+                    if (success) {
+                        if (backupFile.exists()) backupFile.delete()
+                    } else if (backupFile.exists()) {
+                        if (target.exists()) target.delete()
+                        backupFile.renameTo(target)
+                    }
                 }
             } catch (_: Throwable) {
                 success = false
+                if (backupFile.exists() && (!target.exists() || target.length() == 0L)) {
+                    if (target.exists()) target.delete()
+                    backupFile.renameTo(target)
+                }
             } finally {
                 if (!success && partFile.exists()) {
                     partFile.delete()
                 }
             }
 
-            activity.runOnUiThread {
-                if (progressDlg.isShowing) {
-                    progressDlg.dismiss()
+            mainHandler.post {
+                val act = actRef.get() ?: return@post
+                val dlg = dlgRef.get()
+                if (!act.isFinishing && !act.isDestroyed && dlg != null && dlg.isShowing) {
+                    try {
+                        dlg.dismiss()
+                    } catch (_: Throwable) {
+                    }
                 }
-                if (cancelled.get() || activity.isFinishing || activity.isDestroyed) {
-                    return@runOnUiThread
+                if (cancelled.get() || act.isFinishing || act.isDestroyed) {
+                    return@post
                 }
+                val u = uiRef.get() ?: return@post
                 if (success) {
-                    launchApkInstaller(activity, ui, release.htmlUrl)
+                    launchApkInstaller(act, u, release.htmlUrl)
                 } else {
-                    showDownloadErrorDialog(activity, ui, release)
+                    showDownloadErrorDialog(act, u, release)
                 }
             }
         }.start()

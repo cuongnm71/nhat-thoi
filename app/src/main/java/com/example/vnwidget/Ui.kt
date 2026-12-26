@@ -36,40 +36,65 @@ import java.util.Locale
 
 object Pal {
     // Material 3 Tonal Surface hierarchy (Indigo seed)
-    val BG: Int = Color.parseColor("#F5F7FC")
-    val CARD: Int = Color.WHITE
-    val SURFACE_LOW: Int = Color.parseColor("#EEF2FA")
-    val SURFACE_CONTAINER: Int = Color.parseColor("#EAEEF8")
-    val FIELD: Int = Color.parseColor("#F1F4FA")
-    val BORDER: Int = Color.parseColor("#DCE3F0")
-    val LINE: Int = Color.parseColor("#CBD5E1")
-    val DIVIDER: Int = Color.parseColor("#E6ECF5")
+    const val BG: Int = 0xFFF5F7FC.toInt()
+    const val CARD: Int = Color.WHITE
+    const val SURFACE_LOW: Int = 0xFFEEF2FA.toInt()
+    const val SURFACE_CONTAINER: Int = 0xFFEAEEF8.toInt()
+    const val FIELD: Int = 0xFFF1F4FA.toInt()
+    const val BORDER: Int = 0xFFDCE3F0.toInt()
+    const val LINE: Int = 0xFFCBD5E1.toInt()
+    const val DIVIDER: Int = 0xFFE6ECF5.toInt()
 
     // Text hierarchy
-    val DARK: Int = Color.parseColor("#0F172A")
-    val BODY: Int = Color.parseColor("#334155")
-    val SUB: Int = Color.parseColor("#5B677C")
-    val MUTED: Int = Color.parseColor("#8D99AE")
+    const val DARK: Int = 0xFF0F172A.toInt()
+    const val BODY: Int = 0xFF334155.toInt()
+    const val SUB: Int = 0xFF5B677C.toInt()
+    const val MUTED: Int = 0xFF8D99AE.toInt()
+    const val SLATE_400: Int = 0xFF94A3B8.toInt()
+    const val SLATE_500: Int = 0xFF64748B.toInt()
+    const val SLATE_600: Int = 0xFF475569.toInt()
 
     // Brand accent (Indigo M3 tonal roles)
-    val INDIGO: Int = Color.parseColor("#4F46E5")
-    val INDIGO_D: Int = Color.parseColor("#3730A3")
-    val INDIGO_L: Int = Color.parseColor("#E0E7FF")
-    val ON_PRIMARY_CONTAINER: Int = Color.parseColor("#1E1B4B")
-    val INDIGO_15: Int = Color.parseColor("#264F46E5")
-    val SHADOW_TINT: Int = Color.parseColor("#244F46E5")
+    const val INDIGO: Int = 0xFF4F46E5.toInt()
+    const val INDIGO_D: Int = 0xFF3730A3.toInt()
+    const val INDIGO_L: Int = 0xFFE0E7FF.toInt()
+    const val INDIGO_200: Int = 0xFFC7D2FE.toInt()
+    const val ON_PRIMARY_CONTAINER: Int = 0xFF1E1B4B.toInt()
+    const val INDIGO_08: Int = 0x144F46E5
+    const val INDIGO_15: Int = 0x264F46E5
+    const val SHADOW_TINT: Int = 0x244F46E5
 
-    // Semantic colors
-    val GREEN: Int = Color.parseColor("#047857")
-    val GREEN_L: Int = Color.parseColor("#ECFDF5")
-    val GREEN_B: Int = Color.parseColor("#A7F3D0")
-    val RED: Int = Color.parseColor("#E11D48")
-    val RED_L: Int = Color.parseColor("#FFF1F2")
-    val RED_B: Int = Color.parseColor("#FECDD3")
-    val ORANGE: Int = Color.parseColor("#F97316")
-    val AMBER: Int = Color.parseColor("#92400E")
-    val AMBER_L: Int = Color.parseColor("#FFFBEB")
-    val AMBER_B: Int = Color.parseColor("#FDE68A")
+    // Semantic colors & shared overlays
+    const val GREEN: Int = 0xFF047857.toInt()
+    const val GREEN_L: Int = 0xFFECFDF5.toInt()
+    const val GREEN_B: Int = 0xFFA7F3D0.toInt()
+    const val EMERALD: Int = 0xFF10B981.toInt()
+    const val EMERALD_L: Int = 0xFF6EE7B7.toInt()
+    const val EMERALD_BG: Int = 0xFFDCFCE7.toInt()
+    const val EMERALD_TOP: Int = 0xFFBBF7D0.toInt()
+    const val RED: Int = 0xFFE11D48.toInt()
+    const val RED_600: Int = 0xFFDC2626.toInt()
+    const val RED_800: Int = 0xFF991B1B.toInt()
+    const val RED_L: Int = 0xFFFFF1F2.toInt()
+    const val RED_B: Int = 0xFFFECDD3.toInt()
+    const val ROSE_BG: Int = 0xFFFFE4E6.toInt()
+    const val ROSE_D: Int = 0xFFBE123C.toInt()
+    const val ORANGE: Int = 0xFFF97316.toInt()
+    const val AMBER: Int = 0xFF92400E.toInt()
+    const val AMBER_600: Int = 0xFFD97706.toInt()
+    const val AMBER_L: Int = 0xFFFFFBEB.toInt()
+    const val AMBER_B: Int = 0xFFFDE68A.toInt()
+    const val YELLOW: Int = 0xFFFDE047.toInt()
+    const val VIOLET_600: Int = 0xFF7C3AED.toInt()
+    const val SKY_100: Int = 0xFFE0F2FE.toInt()
+
+    const val RIPPLE_LIGHT: Int = 0x3DFFFFFF
+    const val WHITE_14: Int = 0x24FFFFFF
+    const val WHITE_1A: Int = 0x1AFFFFFF
+    const val WHITE_20: Int = 0x33FFFFFF
+    const val WHITE_2E: Int = 0x2EFFFFFF
+    const val SHADOW_GLASS: Int = 0x380F172A
+    const val SHADOW_FLAT: Int = 0x330F172A
 }
 
 object Space {
@@ -576,7 +601,7 @@ class Ui(val ctx: Context) {
 
         val isLightBg = Color.luminance(bg) > 0.6f
         val content = rect(bg, Radius.PILL)
-        val rippleCol = if (isLightBg) Pal.INDIGO_15 else Color.parseColor("#3DFFFFFF")
+        val rippleCol = if (isLightBg) Pal.INDIGO_15 else Pal.RIPPLE_LIGHT
         b.background = ripple(content, Radius.PILL, rippleCol)
         b.stateListAnimator = null
         b.setOnClickListener { onClick() }

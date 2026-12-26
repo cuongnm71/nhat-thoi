@@ -12,6 +12,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import java.time.LocalDate
 import java.time.Period
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import java.time.temporal.IsoFields
 
@@ -287,8 +288,10 @@ class ConvertTab(private val ui: Ui) {
         }
         val pickDobBtn = ui.btn("Ch\u1ECDn l\u1ECBch", Pal.INDIGO_L, Pal.INDIGO) {
             val yr = yEdit.text.toString().toIntOrNull() ?: 2000
+            val safeYr = yr.coerceIn(1920, LocalDate.now().year)
             val mo = (mEdit.text.toString().toIntOrNull() ?: 1).coerceIn(1, 12)
-            val dy = (dEdit.text.toString().toIntOrNull() ?: 1).coerceIn(1, 28)
+            val maxDay = YearMonth.of(safeYr, mo).lengthOfMonth()
+            val dy = (dEdit.text.toString().toIntOrNull() ?: 1).coerceIn(1, maxDay)
             DatePickerDialog(
                 ui.ctx,
                 { _, y, m, d ->
@@ -302,7 +305,7 @@ class ConvertTab(private val ui: Ui) {
                         renderAgeResult(ageResultBox, dob, now)
                     }
                 },
-                yr.coerceIn(1920, LocalDate.now().year),
+                safeYr,
                 mo - 1,
                 dy
             ).show()
@@ -425,8 +428,8 @@ class ConvertTab(private val ui: Ui) {
         val info = Lunar.analyze(date.dayOfMonth, date.monthValue, date.year)
         val lunar = info.lunar
         val week = date.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR)
-        val nguyetKy = listOf(5, 14, 23).contains(lunar.day)
-        val tamNuong = listOf(3, 7, 13, 18, 22, 27).contains(lunar.day)
+        val nguyetKy = lunar.day in Lunar.NGUYET_KY_DAYS
+        val tamNuong = lunar.day in Lunar.TAM_NUONG_DAYS
         val kieng = when {
             nguyetKy -> "Ph\u1EA1m Nguy\u1EC7t K\u1EF5 (5, 14, 23): tr\u00E1nh xu\u1EA5t h\u00E0nh, khai tr\u01B0\u01A1ng, x\u00E2y nh\u00E0."
             tamNuong -> "Ph\u1EA1m Tam N\u01B0\u01A1ng (3, 7, 13, 18, 22, 27): tr\u00E1nh c\u01B0\u1EDBi h\u1ECFi, \u0111\u1ED9ng th\u1ED5, kh\u1EDFi s\u1EF1."

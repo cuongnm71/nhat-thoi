@@ -253,10 +253,10 @@ class UvCardView(ctx: Context) : SquareMetricCardView(ctx) {
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val dotColors = intArrayOf(
         Pal.GREEN,
-        Color.parseColor("#D97706"),
+        Pal.AMBER_600,
         Pal.ORANGE,
         Pal.RED,
-        Color.parseColor("#7C3AED")
+        Pal.VIOLET_600
     )
 
     fun setData(uv: Double?) {

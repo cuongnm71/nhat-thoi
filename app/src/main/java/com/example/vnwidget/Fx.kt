@@ -1,7 +1,6 @@
 package com.example.vnwidget
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
@@ -21,7 +20,6 @@ import android.view.animation.TranslateAnimation
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.ViewFlipper
-import org.json.JSONObject
 import java.util.Random
 
 object Fx {
@@ -57,15 +55,6 @@ object Fx {
         65, 67, 82, 95, 96, 99 -> "rain3"
         71, 73, 75, 77, 85, 86 -> "snow"
         else -> "none"
-    }
-
-    fun kindFromPrefs(p: SharedPreferences): String {
-        val raw = p.getString("wjson", null) ?: return "none"
-        return try {
-            kindForCode(JSONObject(raw).getJSONObject("current").getInt("weather_code"))
-        } catch (_: Throwable) {
-            "none"
-        }
     }
 
     fun fade(kind: String): Boolean = kind == "cloud" || kind == "fog"
@@ -147,7 +136,7 @@ object Fx {
                     "rain2" -> floatArrayOf(1100f, 18f, 1.8f)
                     else -> floatArrayOf(650f, 28f, 2.6f)
                 }
-                val col = Color.parseColor(if (light) "#475569" else "#E0F2FE")
+                val col = if (light) Pal.SLATE_600 else Pal.SKY_100
                 paint.style = Paint.Style.STROKE
                 paint.strokeCap = Paint.Cap.ROUND
                 paint.strokeWidth = cfg[2]
@@ -168,7 +157,7 @@ object Fx {
                 }
             }
             "snow" -> {
-                val col = if (light) Color.parseColor("#64748B") else Color.WHITE
+                val col = if (light) Pal.SLATE_500 else Color.WHITE
                 paint.style = Paint.Style.FILL
                 val count = (area / 1500f).toInt()
                 for (i in 0 until count) {
@@ -185,7 +174,7 @@ object Fx {
                 }
             }
             else -> {
-                val col = if (light) Color.parseColor("#64748B") else Color.WHITE
+                val col = if (light) Pal.SLATE_500 else Color.WHITE
                 paint.style = Paint.Style.FILL
                 val isFog = kind == "fog"
                 val groups = if (isFog) 6 else 4
